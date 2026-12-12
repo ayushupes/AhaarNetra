@@ -1,4 +1,13 @@
 from app.core.security import sanitize_untrusted_text, validate_barcode_format
+from app.db.base import Base
+from app.db.seed_data import (
+    AWARENESS_POSTS,
+    CATEGORIES,
+    INGREDIENTS,
+    PRODUCTS,
+    RECALL_ALERTS,
+    REFERENCES,
+)
 from app.db.session import SessionLocal
 from app.services.ingredient_intelligence import analyze_ingredients
 from app.services.ocr_service import parse_label_text
@@ -130,3 +139,74 @@ def test_prompt_injection_and_ocr_parsing():
     assert parsed["nutrition"]["total_sugar_g"] == 40.0
     assert parsed["requires_user_verification"] is True
     assert validate_barcode_format(" 8901058851755 ") == "8901058851755"
+
+
+def test_all_seed_strings_fit_sqlalchemy_column_lengths():
+    """Prevent PostgreSQL StringDataRightTruncation errors on seed data."""
+    def _assert_fits(table_name: str, rows: list[dict]):
+        table = Base.metadata.tables[table_name]
+        for idx, row in enumerate(rows):
+            for col in table.columns:
+                max_len = getattr(col.type, "length", None)
+                if not max_len:
+                    continue
+                val = row.get(col.name)
+                if isinstance(val, str):
+                    assert len(val) <= max_len, (
+                        f"{table_name}[{idx}].{col.name} length {len(val)} > {max_len}: {val!r}"
+                    )
+
+    _assert_fits(
+        "ingredients",
+        [
+            {
+                "slug": d["slug"],
+                "name": d["name"],
+                "name_hi": d.get("name_hi"),
+                "scientific_name": d.get("scientific_name"),
+                "ins_number": d.get("ins_number"),
+                "e_number": d.get("e_number"),
+                "cas_number": d.get("cas_number"),
+                "category": d["category"],
+                "purpose": d["purpose"],
+                "exposure_route": d.get("exposure_route", "Oral ingestion"),
+                "evidence_quality": d.get("evidence_quality", "Moderate"),
+                "hazard_level": d.get("hazard_level", "Low"),
+                "risk_classification": d.get("risk_classification", "Low concern"),
+                "adi_mg_per_kg_bw": d.get("adi_mg_per_kg_bw"),
+            }
+            for d in INGREDIENTS
+        ],
+    )
+    _assert_fits("product_categories", CATEGORIES)
+    _assert_fits("scientific_references", REFERENCES)
+    _assert_fits("awareness_posts", AWARENESS_POSTS)
+    _assert_fits("product_recalls", RECALL_ALERTS)
+    _assert_fits(
+        "products",
+        [
+            {
+                "barcode": p.get("barcode"),
+                "slug": p["slug"],
+                "name": p["name"],
+                "name_hi": p.get("name_hi"),
+                "country_market": p.get("country_market", "India"),
+                "jurisdiction": p.get("jurisdiction", "FSSAI"),
+                "serving_size_label": p.get("serving_size_label"),
+                "availability_note": p.get("availability_note"),
+                "processing_level": p.get("processing_level"),
+                "source_name": p.get("source_name", ""),
+                "source_url": p.get("source_url"),
+                "data_confidence": p.get("data_confidence", "high"),
+            }
+            for p in PRODUCTS
+        ],
+    )
+    _assert_fits(
+        "regulatory_statuses",
+        [
+            {"jurisdiction": j, "status": st, "max_limit_text": ml}
+            for d in INGREDIENTS
+            for j, st, ml, _ in d.get("regulatory", [])
+        ],
+    )

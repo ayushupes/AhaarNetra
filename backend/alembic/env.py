@@ -4,12 +4,11 @@ from alembic import context
 
 from app.core.config import get_settings
 from app.db.base import Base
-from app.db.session import normalize_database_url
 import app.models  # noqa: F401
 
 config = context.config
 settings = get_settings()
-config.set_main_option("sqlalchemy.url", normalize_database_url(settings.database_url))
+config.set_main_option("sqlalchemy.url", settings.normalized_database_url)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -36,7 +35,11 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            render_as_batch=True,
+        )
         with context.begin_transaction():
             context.run_migrations()
 

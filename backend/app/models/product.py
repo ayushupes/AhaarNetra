@@ -46,7 +46,7 @@ class Product(Base, TimestampMixin):
     country_market: Mapped[str] = mapped_column(String(64), default="India", nullable=False)
     jurisdiction: Mapped[str] = mapped_column(String(32), default="FSSAI", nullable=False)
     serving_size_g: Mapped[float | None] = mapped_column(Float, nullable=True)
-    serving_size_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    serving_size_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     package_quantity_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     verified_price_inr: Mapped[float | None] = mapped_column(Float, nullable=True)
     price_currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)

@@ -44,11 +44,11 @@ class Ingredient(Base, TimestampMixin):
     dose_dependent_risks: Mapped[str] = mapped_column(Text, default="", nullable=False)
     vulnerable_populations_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
 
-    evidence_quality: Mapped[str] = mapped_column(String(32), default="Moderate", nullable=False)
-    hazard_level: Mapped[str] = mapped_column(String(32), default="Low", nullable=False)
-    risk_classification: Mapped[str] = mapped_column(String(64), default="Low concern", nullable=False)
+    evidence_quality: Mapped[str] = mapped_column(String(64), default="Moderate", nullable=False)
+    hazard_level: Mapped[str] = mapped_column(String(120), default="Low", nullable=False)
+    risk_classification: Mapped[str] = mapped_column(String(120), default="Low concern", nullable=False)
     classification_rationale: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    adi_mg_per_kg_bw: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    adi_mg_per_kg_bw: Mapped[str | None] = mapped_column(String(120), nullable=True)
     is_allergen: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     references_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -124,8 +124,8 @@ class RiskAssessment(Base, TimestampMixin):
     ingredient_id: Mapped[int | None] = mapped_column(
         ForeignKey("ingredients.id", ondelete="SET NULL"), nullable=True
     )
-    risk_classification: Mapped[str] = mapped_column(String(64), nullable=False)
+    risk_classification: Mapped[str] = mapped_column(String(120), nullable=False)
     hazard_vs_exposure_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    evidence_quality: Mapped[str] = mapped_column(String(32), default="Moderate", nullable=False)
+    evidence_quality: Mapped[str] = mapped_column(String(64), default="Moderate", nullable=False)
     citations_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     assessed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
