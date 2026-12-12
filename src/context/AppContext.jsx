@@ -1,0 +1,186 @@
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { api } from '../services/api';
+import { SUPPORTED_LANGUAGES, translations } from '../translations/translations';
+
+const AppContext = createContext(null);
+
+export function AppProvider({ children }) {
+  const [lang, setLangState] = useState(() => {
+    const saved = localStorage.getItem('aahar_lang');
+    if (saved) return saved;
+    const browserLang = (navigator.language || 'en').slice(0, 2).toLowerCase();
+    return translations[browserLang] ? browserLang : 'en';
+  });
+
+  const [theme, setThemeState] = useState(() => localStorage.getItem('aahar_theme') || 'system');
+  const [jurisdiction, setJurisdictionState] = useState(
+    () => localStorage.getItem('aahar_jurisdiction') || 'FSSAI'
+  );
+  const [textSize, setTextSizeState] = useState(
+    () => localStorage.getItem('aahar_text_size') || 'normal'
+  );
+  const [reducedMotion, setReducedMotionState] = useState(
+    () => localStorage.getItem('aahar_reduced_motion') === 'true'
+  );
+
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  const [compareBasket, setCompareBasket] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('aahar_compare_basket') || '[]');
+    } catch {
+      return [];
+    }
+  });
+
+  const setLang = useCallback((next) => {
+    setLangState(next);
+    localStorage.setItem('aahar_lang', next);
+  }, []);
+
+  const setTheme = useCallback((next) => {
+    setThemeState(next);
+    localStorage.setItem('aahar_theme', next);
+  }, []);
+
+  const setJurisdiction = useCallback((next) => {
+    setJurisdictionState(next);
+    localStorage.setItem('aahar_jurisdiction', next);
+  }, []);
+
+  const setTextSize = useCallback((next) => {
+    setTextSizeState(next);
+    localStorage.setItem('aahar_text_size', next);
+  }, []);
+
+  const setReducedMotion = useCallback((next) => {
+    setReducedMotionState(Boolean(next));
+    localStorage.setItem('aahar_reduced_motion', String(Boolean(next)));
+  }, []);
+
+  // Apply theme, dir, textSize, reducedMotion to <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const isDark = theme === 'dark' || (theme === 'system' && prefersDark);
+    root.classList.toggle('dark', isDark);
+
+    root.classList.remove('text-scale-large', 'text-scale-xl');
+    if (textSize === 'large') root.classList.add('text-scale-large');
+    if (textSize === 'xl') root.classList.add('text-scale-xl');
+
+    root.classList.toggle('reduce-motion', reducedMotion);
+
+    const langMeta = SUPPORTED_LANGUAGES.find((l) => l.code === lang);
+    root.setAttribute('lang', lang);
+    root.setAttribute('dir', langMeta?.dir || 'ltr');
+  }, [theme, textSize, reducedMotion, lang]);
+
+  // Online / Offline listeners
+  useEffect(() => {
+    const onUp = () => setIsOnline(true);
+    const onDown = () => setIsOnline(false);
+    window.addEventListener('online', onUp);
+    window.addEventListener('offline', onDown);
+    return () => {
+      window.removeEventListener('online', onUp);
+      window.removeEventListener('offline', onDown);
+    };
+  }, []);
+
+  const refreshMe = useCallback(async () => {
+    const token = localStorage.getItem('aahar_token');
+    if (!token) {
+      setUser(null);
+      setAuthLoading(false);
+      return;
+    }
+    try {
+      const res = await api.get('/auth/me');
+      setUser(res.data);
+    } catch {
+      localStorage.removeItem('aahar_token');
+      setUser(null);
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshMe();
+  }, [refreshMe]);
+
+  const loginSuccess = useCallback((token, userObj) => {
+    localStorage.setItem('aahar_token', token);
+    setUser(userObj);
+  }, []);
+
+  const logout = useCallback(() => {
+    localStorage.removeItem('aahar_token');
+    setUser(null);
+  }, []);
+
+  const toggleCompareProduct = useCallback((product) => {
+    setCompareBasket((prev) => {
+      const exists = prev.some((p) => p.id === product.id && p.barcode === product.barcode);
+      let next;
+      if (exists) {
+        next = prev.filter((p) => !(p.id === product.id && p.barcode === product.barcode));
+      } else {
+        if (prev.length >= 4) {
+          next = [...prev.slice(1), product];
+        } else {
+          next = [...prev, product];
+        }
+      }
+      localStorage.setItem('aahar_compare_basket', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const t = useCallback(
+    (key) => {
+      const dict = translations[lang] || translations.en;
+      return dict[key] || translations.en[key] || key;
+    },
+    [lang]
+  );
+
+  return (
+    <AppContext.Provider
+      value={{
+        lang,
+        setLang,
+        theme,
+        setTheme,
+        jurisdiction,
+        setJurisdiction,
+        textSize,
+        setTextSize,
+        reducedMotion,
+        setReducedMotion,
+        user,
+        setUser,
+        authLoading,
+        refreshMe,
+        loginSuccess,
+        logout,
+        isOnline,
+        compareBasket,
+        toggleCompareProduct,
+        t,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+}
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useApp must be used inside AppProvider');
+  }
+  return ctx;
+}

@@ -1,0 +1,55 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aahar_netra
+      POSTGRES_USER: aahar
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aahar_dev_pass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aahar -d aahar_netra"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-staging}
+      SECRET_KEY: ${SECRET_KEY:-staging-change-me-32-character-secret-key}
+      DATABASE_URL: postgresql+psycopg://aahar:${POSTGRES_PASSWORD:-aahar_dev_pass}@db:5432/aahar_netra
+      REDIS_URL: redis://redis:6379/0
+      ALLOWED_ORIGINS: http://localhost:4173,http://localhost:5173,http://localhost
+      AI_PROVIDER: ${AI_PROVIDER:-auto}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: .
+      args:
+        VITE_API_BASE_URL: http://localhost:8000/api/v1
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "4173:80"
+
+volumes:
+  pgdata:

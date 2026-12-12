@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Allow: /knowledge
+Allow: /about
+Allow: /awareness
+Disallow: /admin
+Disallow: /profile
+Disallow: /settings
+Disallow: /history
+Disallow: /favorites
+Disallow: /tracker
+Disallow: /api/v1/auth
+Disallow: /api/v1/admin
+Sitemap: https://aaharnetra.in/sitemap.xml

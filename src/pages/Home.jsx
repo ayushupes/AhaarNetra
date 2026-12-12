@@ -1,306 +1,414 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
-import { 
-  Eye, 
-  Shield, 
-  Camera, 
-  ArrowRight, 
-  Sparkles, 
-  Check, 
-  Heart,
-  Swords,
-  Globe
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  ArrowRight,
+  BookOpen,
+  Camera,
+  Check,
+  ChevronDown,
+  Eye,
+  FileSearch,
+  GitCompare,
+  Lock,
+  ScanBarcode,
+  Sparkles,
 } from 'lucide-react';
-import { useLanguage } from '../context/LanguageContext';
-import LanguageToggle from '../components/LanguageToggle';
+import { useApp } from '../context/AppContext';
+import { AaharNetraLogo } from '../components/AaharNetraLogo';
+import { BandBadge, RiskBadge } from '../components/RiskBadge';
 
-// Custom Instagram SVG Icon
-const InstagramIcon = ({ className = "w-4 h-4" }) => (
-  <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
-    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
-    <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
-  </svg>
-);
+const INTERACTIVE_DEMOS = [
+  {
+    barcode: '8901058851755',
+    name: '2-Minute Masala Instant Noodles',
+    category: 'Packaged Foods',
+    score: 48,
+    band: 'Moderate concerns',
+    highlights: ['Sodium: 1029 mg / 100 g', 'Refined Wheat Flour (Maida)', 'Palm Oil (~50% sat fat)'],
+    sampleIngredient: {
+      name: 'Monosodium Glutamate / Flavour Enhancer (INS 621 / 635)',
+      classification: 'Low concern',
+      note: 'Evaluated by JECFA & EFSA as safe at culinary levels; hazard myths are distinguished from dietary exposure.',
+    },
+  },
+  {
+    barcode: '8906064651015',
+    name: 'All Natural Unsweetened Peanut Butter',
+    category: 'Spreads & Confectionery',
+    score: 91,
+    band: 'Favorable',
+    highlights: ['Protein: 30 g / 100 g', 'Added Sugar: 0 g', 'Single ingredient: 100% Roasted Peanuts'],
+    sampleIngredient: {
+      name: 'Peanuts (Groundnuts)',
+      classification: 'Low concern',
+      note: 'Nutrient-dense whole food for tolerant consumers; prominently flagged as a severe allergen if Peanut allergy is enabled.',
+    },
+  },
+  {
+    barcode: '8901030812345',
+    name: 'Zinc Oxide 20% Mineral Sunscreen',
+    category: 'Skincare (Non-Food)',
+    score: 88,
+    band: 'Favorable',
+    highlights: ['Topical leave-on guidance', 'Zinc Oxide mineral UV filter', 'Niacinamide barrier support'],
+    sampleIngredient: {
+      name: 'Phenoxyethanol (0.6%)',
+      classification: 'Low concern',
+      note: 'EU SCCS confirms safety up to 1.0% in leave-on cosmetics to prevent microbial spoilage.',
+    },
+  },
+];
 
-export default function Home({ onStartScan }) {
-  const [barcodeInput, setBarcodeInput] = useState('');
+const FAQS = [
+  {
+    q: 'Are Aahar Health Scores official FSSAI, FDA, or medical ratings?',
+    a: 'No. Scores (0–100) are transparent, deterministic application-specific indicators calculated from nutrition panels, ingredient evidence, processing level, and data completeness. They never replace medical advice or official regulatory certifications.',
+  },
+  {
+    q: 'What happens if a barcode is missing from the database?',
+    a: 'Aahar_Netra checks the local database, cached records, Open Food Facts, Open Beauty Facts, and Open Products Facts. If unavailable, we never fabricate product data—you can photograph the ingredient & nutrition label with our AI Label Scanner and verify the extracted text.',
+  },
+  {
+    q: 'Does Aahar_Netra treat every synthetic or E-numbered chemical as harmful?',
+    a: 'No. We separate inherent hazard from concentration, exposure route, and dose using FSSAI, WHO/JECFA, EFSA, FDA, IARC, and PubChem references. For example, Citric Acid (INS 330) and Lecithin (INS 322) are classified as Low concern.',
+  },
+  {
+    q: 'Can I scan products without creating an account?',
+    a: 'Yes. Guest users can scan barcodes, inspect ingredient intelligence, calculate quantities, compare products, and browse Netra Knowledge without registering.',
+  },
+];
+
+export default function Home() {
+  const { t } = useApp();
   const navigate = useNavigate();
+  const [barcodeInput, setBarcodeInput] = useState('');
+  const [demoIndex, setDemoIndex] = useState(0);
 
-  // Try accessing language context safely
-  let t = (key) => key;
-  try {
-    const langCtx = useLanguage();
-    if (langCtx && langCtx.t) t = langCtx.t;
-  } catch (e) {
-    // Fallback if context is not wrapped
-  }
+  const activeDemo = INTERACTIVE_DEMOS[demoIndex];
 
-  const handleSearch = (e) => {
-    e?.preventDefault();
-    if (barcodeInput.trim()) {
-      navigate(`/product/${barcodeInput.trim()}`);
-    }
-  };
-
-  const handleSampleClick = (code) => {
-    setBarcodeInput(code);
-    navigate(`/product/${code}`);
-  };
-
-  const handleCameraClick = () => {
-    if (onStartScan) {
-      onStartScan();
+  const handleQuickCheck = (e) => {
+    e.preventDefault();
+    const val = barcodeInput.trim();
+    if (!val) return;
+    if (/^[A-Za-z0-9-]{4,32}$/.test(val) && /\d/.test(val)) {
+      navigate(`/product/${val}`);
     } else {
-      navigate('/scan');
+      navigate(`/dashboard?q=${encodeURIComponent(val)}`);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#FDFBF7] text-[#1F2937] px-4 py-8 md:px-12 lg:px-20 font-sans selection:bg-[#FF671F] selection:text-white">
-      {/* Top Navbar */}
-      <nav className="flex justify-between items-center mb-12 max-w-7xl mx-auto">
-        <div className="flex items-center gap-3">
-          <div className="bg-[#1F2937] p-2.5 rounded-2xl text-[#FF671F] shadow-md">
-            <Heart className="w-6 h-6 fill-[#FF671F]" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-black tracking-tight text-[#1F2937]">आहार नेत्र</h1>
-            <p className="text-xs font-semibold text-gray-500 tracking-wider">खाने का असली सच • समझो • चुनो • स्वस्थ रहो</p>
-          </div>
-        </div>
-        
-        {/* Working Language Toggle */}
-        <div className="flex items-center gap-3">
-          {LanguageToggle ? <LanguageToggle /> : (
-            <div className="bg-white border border-gray-200 rounded-full px-4 py-1.5 text-xs font-bold text-gray-700 shadow-sm flex items-center gap-2">
-              <Globe className="w-4 h-4 text-[#FF671F]" />
-              <span>EN / हि</span>
-            </div>
-          )}
-        </div>
-      </nav>
-
-      {/* Hero + Scanner Split Layout */}
-      <main className="max-w-7xl mx-auto grid lg:grid-cols-2 gap-12 items-center mb-24">
-        
-        {/* Left Column: Hero Text */}
-        <motion.section 
-          initial={{ opacity: 0, x: -30 }} 
-          animate={{ opacity: 1, x: 0 }} 
-          transition={{ duration: 0.6 }}
-          className="space-y-6"
-        >
-          <div className="inline-flex items-center gap-2 bg-[#FF671F]/10 border border-[#FF671F]/30 text-[#FF671F] px-4 py-1.5 rounded-full text-sm font-bold shadow-sm">
-            <Eye className="w-4 h-4" />
-            <span>अपना त्रिनेत्र खोलें (Open your Third Eye)</span>
+    <div className="space-y-20 py-8 sm:py-12">
+      {/* HERO SECTION */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 grid lg:grid-cols-12 gap-10 items-center">
+        <div className="lg:col-span-6 space-y-6">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#064E3B]/10 dark:bg-[#34D399]/15 text-[#064E3B] dark:text-[#34D399] border border-[#064E3B]/20 dark:border-[#34D399]/30">
+            <Eye className="w-4 h-4 text-[#E88B2E]" aria-hidden="true" />
+            <span>{t('tagline')} • {t('poweredBy')}</span>
           </div>
 
-          <h2 className="text-5xl sm:text-6xl lg:text-7xl font-black leading-[1.1] text-[#1F2937] tracking-tight">
-            Scan karo. <br />
-            <span className="text-[#FF671F] underline decoration-[#FF671F]/30 decoration-wavy underline-offset-8">Sach dekho.</span> <br />
-            Yoddha bano.
-          </h2>
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.08] text-[#0B1613] dark:text-[#F8F5ED]">
+            {t('heroHeadline')}
+          </h1>
 
-          <p className="text-lg text-gray-600 leading-relaxed font-medium max-w-xl">
-            फूड लेबल समझें और सही विकल्प चुनें। इस स्कैनर को अपना 'त्रिनेत्र' बनाएं और जानें कि आपके खाने में वास्तव में क्या है।
+          <p className="text-base sm:text-lg text-[#3F4E48] dark:text-[#B7C7C0] leading-relaxed max-w-xl">
+            {t('heroSupport')}
           </p>
 
-          <div className="flex flex-wrap gap-4 pt-2 text-sm font-bold text-gray-700">
-            <span className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-lg border border-gray-200 shadow-sm">
-              <Check className="w-4 h-4 text-green-600" /> Free to use
+          {/* Quick Search Bar */}
+          <form onSubmit={handleQuickCheck} className="flex flex-col sm:flex-row gap-2.5 max-w-lg">
+            <label htmlFor="hero-search" className="sr-only">
+              Barcode or product name
+            </label>
+            <input
+              id="hero-search"
+              type="text"
+              value={barcodeInput}
+              onChange={(e) => setBarcodeInput(e.target.value)}
+              placeholder={t('manualPlaceholder')}
+              className="flex-1 px-4 py-3 rounded-2xl card-surface text-sm font-medium focus:ring-2 focus:ring-[#34D399]"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-[#0B1613] dark:bg-[#F8F5ED] text-[#F8F5ED] dark:text-[#0B1613] font-bold text-sm hover:opacity-90 transition"
+            >
+              <span>{t('searchButton')}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </form>
+
+          {/* Primary & Secondary CTAs */}
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link
+              to="/scan"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#064E3B] hover:bg-[#053d2e] dark:bg-[#34D399] dark:hover:bg-emerald-400 text-[#F8F5ED] dark:text-[#0B1613] font-extrabold text-sm shadow-premium transition"
+            >
+              <Camera className="w-4 h-4" />
+              <span>{t('primaryCta')}</span>
+            </Link>
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl card-surface font-bold text-sm hover:border-[#064E3B] dark:hover:border-[#34D399] transition"
+            >
+              <span>{t('secondaryCta')}</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link
+              to="/onboarding"
+              className="text-xs font-semibold text-[#064E3B] dark:text-[#D4AF77] hover:underline px-2"
+            >
+              Personalize Setup →
+            </Link>
+          </div>
+
+          <div className="flex flex-wrap gap-3 text-xs font-semibold text-[#3F4E48] dark:text-[#B7C7C0] pt-1">
+            <span className="inline-flex items-center gap-1.5">
+              <Check className="w-4 h-4 text-[#059669] dark:text-[#34D399]" /> Guest scan ready
             </span>
-            <span className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-lg border border-gray-200 shadow-sm">
-              <Check className="w-4 h-4 text-green-600" /> No sign-up
+            <span className="inline-flex items-center gap-1.5">
+              <Check className="w-4 h-4 text-[#059669] dark:text-[#34D399]" /> Deterministic scoring
             </span>
-            <span className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-lg border border-gray-200 shadow-sm">
-              <Check className="w-4 h-4 text-green-600" /> Food-first analysis
+            <span className="inline-flex items-center gap-1.5">
+              <Check className="w-4 h-4 text-[#059669] dark:text-[#34D399]" /> Food, Skincare & Household
             </span>
           </div>
-        </motion.section>
-
-        {/* Right Column: Floating Scanner Card */}
-        <motion.section 
-          initial={{ opacity: 0, y: 30 }} 
-          animate={{ opacity: 1, y: 0 }} 
-          transition={{ duration: 0.6, delay: 0.2 }}
-          className="relative"
-        >
-          {/* Top Floating Badge */}
-          <motion.div 
-            animate={{ y: [0, -6, 0] }}
-            transition={{ repeat: Infinity, duration: 4, ease: "easeInOut" }}
-            className="absolute -top-5 right-4 z-20 bg-amber-100 border border-amber-300 text-amber-900 text-xs font-black px-4 py-2 rounded-2xl shadow-lg flex items-center gap-1.5 transform rotate-2"
-          >
-            <Sparkles className="w-4 h-4 text-amber-600 fill-amber-500" />
-            <span>आसान भाषा, साफ़ जवाब</span>
-          </motion.div>
-
-          {/* Main Card */}
-          <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-gray-100 relative z-10 space-y-6">
-            
-            <div className="flex justify-between items-center">
-              <div>
-                <p className="text-[10px] font-black tracking-widest text-[#FF671F] uppercase">INSTANT FOOD CHECK</p>
-                <h3 className="text-xl font-bold text-[#1F2937]">Barcode Scanner</h3>
-              </div>
-              <div className="flex items-center gap-2 bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full text-xs font-bold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                Ready
-              </div>
-            </div>
-
-            {/* Dark Scanner Visual Area */}
-            <div className="bg-[#1F2937] h-52 rounded-2xl relative flex flex-col items-center justify-center overflow-hidden p-4 border border-gray-800 shadow-inner">
-              
-              {/* Laser Scan Animation Line */}
-              <motion.div 
-                animate={{ top: ['10%', '85%', '10%'] }}
-                transition={{ repeat: Infinity, duration: 2.5, ease: "easeInOut" }}
-                className="absolute left-1/2 -translate-x-1/2 w-4/5 h-1 bg-[#FF671F] rounded-full shadow-[0_0_15px_#FF671F]"
-              />
-
-              {/* Barcode Lines Graphic */}
-              <div className="flex gap-1.5 opacity-30 my-auto items-center h-20">
-                <div className="w-1 h-full bg-white"></div>
-                <div className="w-2 h-full bg-white"></div>
-                <div className="w-0.5 h-full bg-white"></div>
-                <div className="w-3 h-full bg-white"></div>
-                <div className="w-1 h-full bg-white"></div>
-                <div className="w-2 h-full bg-white"></div>
-                <div className="w-1.5 h-full bg-white"></div>
-                <div className="w-3 h-full bg-white"></div>
-                <div className="w-1 h-full bg-white"></div>
-              </div>
-
-              {/* Camera Launch Button */}
-              <button 
-                onClick={handleCameraClick}
-                className="relative z-10 bg-[#FF671F] hover:bg-[#e05610] text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2 transition transform active:scale-95 text-sm"
-              >
-                <Camera className="w-4 h-4 text-white" />
-                <span>Camera खोलें</span>
-              </button>
-            </div>
-
-            {/* Manual Barcode Search */}
-            <div className="space-y-2 pt-2">
-              <label className="text-xs font-bold text-gray-500 block">या barcode number डालें</label>
-              <form onSubmit={handleSearch} className="flex gap-2">
-                <input 
-                  type="text" 
-                  placeholder="8-14 digit barcode"
-                  value={barcodeInput}
-                  onChange={(e) => setBarcodeInput(e.target.value)}
-                  className="flex-1 bg-gray-50 border border-gray-200 rounded-2xl px-4 py-3 text-sm font-semibold focus:outline-none focus:border-[#FF671F] focus:ring-1 focus:ring-[#FF671F] transition"
-                />
-                <button 
-                  type="submit"
-                  className="bg-[#1F2937] hover:bg-black text-white px-6 py-3 rounded-2xl font-bold text-sm shadow-md transition flex items-center gap-1"
-                >
-                  <span>Check</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </form>
-            </div>
-
-            {/* Sample Buttons */}
-            <div className="flex items-center gap-2 pt-1 text-xs font-semibold text-gray-500">
-              <span>Try a sample:</span>
-              <button 
-                onClick={() => handleSampleClick('3017620422003')} 
-                className="bg-gray-100 hover:bg-gray-200 text-gray-800 px-3 py-1.5 rounded-full transition"
-              >
-                🍫 Nutella
-              </button>
-              <button 
-                onClick={() => handleSampleClick('5449000000996')} 
-                className="bg-gray-100 hover:bg-gray-200 text-gray-800 px-3 py-1.5 rounded-full transition"
-              >
-                🥤 Coca-Cola
-              </button>
-            </div>
-
-          </div>
-
-          {/* Bottom Floating Badge */}
-          <motion.div 
-            animate={{ y: [0, 6, 0] }}
-            transition={{ repeat: Infinity, duration: 4, ease: "easeInOut", delay: 1 }}
-            className="absolute -bottom-5 left-4 z-20 bg-white border border-gray-200 text-gray-800 text-xs font-bold px-4 py-2 rounded-2xl shadow-lg flex items-center gap-2"
-          >
-            <Shield className="w-4 h-4 text-emerald-600" />
-            <span>Nutrition & ingredients</span>
-          </motion.div>
-        </motion.section>
-
-      </main>
-
-      {/* Founder Section (@trinetra_tandav) */}
-      <motion.section 
-        initial={{ opacity: 0, y: 40 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true }}
-        transition={{ duration: 0.7 }}
-        className="max-w-4xl mx-auto bg-white rounded-3xl p-8 sm:p-12 shadow-xl border border-gray-100 relative overflow-hidden"
-      >
-        <div className="absolute top-0 right-0 bg-[#FF671F]/10 w-48 h-48 rounded-full blur-3xl -z-0"></div>
-
-        <div className="relative z-10 flex flex-col md:flex-row items-center gap-8">
-          
-          {/* Profile Photo */}
-          <div className="flex-shrink-0 text-center">
-            <div className="relative inline-block">
-              <img 
-                src="https://ui-avatars.com/api/?name=Ayush+Bajpai&background=1F2937&color=FF671F&size=200" 
-                alt="Ayush Bajpai" 
-                className="w-32 h-32 sm:w-40 sm:h-40 rounded-full object-cover border-4 border-[#FF671F] shadow-lg"
-              />
-              <span className="absolute bottom-2 right-2 bg-[#1F2937] text-white p-2 rounded-full shadow">
-                <Swords className="w-4 h-4 text-[#FF671F]" />
-              </span>
-            </div>
-            <h3 className="text-xl font-extrabold mt-3 text-[#1F2937]">Ayush Bajpai</h3>
-            <p className="text-xs font-bold text-[#FF671F] tracking-wide uppercase">Founder & Fitness Yoddha</p>
-          </div>
-
-          {/* Bio Content */}
-          <div className="space-y-4 text-center md:text-left flex-1">
-            <div className="inline-block bg-amber-50 text-amber-900 border border-amber-200 text-xs font-black px-3 py-1 rounded-full">
-              The Vision Behind Ahaar Netra 🔱
-            </div>
-
-            <p className="text-sm sm:text-base font-black text-[#1F2937] italic">
-              "साम्ब सदाशिव 🙏 🔱 — Weak Mind → Warrior Body"
-            </p>
-
-            <p className="text-sm text-gray-600 leading-relaxed font-medium">
-              Trinetra (तीसरा नेत्र) का अर्थ है वो सच देखना जो सामान्य आँखों से छिप जाता है। एक फिटनेस ट्रेनर के रूप में मैंने देखा है कि कैसे सही जानकारी ना होने से हम गलत चीजें चुन लेते हैं। 'Ahaar Netra' आपका वो त्रिनेत्र है, जो फूड लेबल्स का सच आसान भाषा में आपके सामने लाएगा। No Excuses, Only Discipline. ⚔️
-            </p>
-
-            <div className="pt-2">
-              <a 
-                href="https://instagram.com/trinetra_tandav" 
-                target="_blank" 
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 bg-gradient-to-r from-[#1F2937] to-[#374151] hover:from-[#FF671F] hover:to-[#e05610] text-white font-bold text-sm px-6 py-3 rounded-2xl shadow-md transition-all transform active:scale-95"
-              >
-                <InstagramIcon className="w-4 h-4" />
-                <span>Join the Tandav on Instagram</span>
-              </a>
-            </div>
-          </div>
-
         </div>
-      </motion.section>
 
-      {/* Simple Footer */}
-      <footer className="max-w-7xl mx-auto mt-20 pt-8 border-t border-gray-200 text-center text-xs text-gray-500 space-y-2">
-        <p>Data provided by Open Food Facts • Not medical advice. Consult a doctor for health concerns.</p>
-        <p className="font-semibold text-gray-600">Made with ❤️ for better health • Ahaar Netra 🇮🇳</p>
-      </footer>
+        {/* Interactive Product Analysis Demonstration */}
+        <div className="lg:col-span-6">
+          <div className="card-surface rounded-3xl p-6 shadow-premium dark:shadow-darkPremium space-y-5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#B88B4A] dark:text-[#D4AF77]">
+                  Interactive Live Preview
+                </p>
+                <h2 className="text-lg font-extrabold">See How Aahar_Netra Analyzes</h2>
+              </div>
+              <div className="flex gap-1.5">
+                {INTERACTIVE_DEMOS.map((d, idx) => (
+                  <button
+                    key={d.barcode}
+                    onClick={() => setDemoIndex(idx)}
+                    className={`px-3 py-1 rounded-full text-xs font-bold transition ${
+                      idx === demoIndex
+                        ? 'bg-[#064E3B] text-[#F8F5ED] dark:bg-[#34D399] dark:text-[#0B1613]'
+                        : 'bg-black/5 dark:bg-white/10 hover:opacity-80'
+                    }`}
+                  >
+                    {idx === 0 ? 'Noodles' : idx === 1 ? 'Peanut Butter' : 'Sunscreen'}
+                  </button>
+                ))}
+              </div>
+            </div>
 
+            <div className="rounded-2xl p-4 bg-black/[0.03] dark:bg-white/[0.04] border border-black/5 dark:border-white/10 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="text-[11px] font-semibold text-[#059669] dark:text-[#34D399]">
+                    {activeDemo.category}
+                  </span>
+                  <h3 className="text-base font-extrabold">{activeDemo.name}</h3>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-2xl font-extrabold text-[#064E3B] dark:text-[#34D399]">
+                    {activeDemo.score}/100
+                  </div>
+                  <BandBadge band={activeDemo.band} score={activeDemo.score} />
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-2">
+                {activeDemo.highlights.map((h) => (
+                  <div
+                    key={h}
+                    className="text-xs font-medium px-3 py-2 rounded-xl card-surface"
+                  >
+                    {h}
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-2 border-t border-black/10 dark:border-white/10 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold">{activeDemo.sampleIngredient.name}</span>
+                  <RiskBadge classification={activeDemo.sampleIngredient.classification} />
+                </div>
+                <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
+                  {activeDemo.sampleIngredient.note}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
+                Barcode: <code className="font-mono">{activeDemo.barcode}</code>
+              </span>
+              <Link
+                to={`/product/${activeDemo.barcode}`}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#064E3B] dark:text-[#34D399] hover:underline"
+              >
+                Open Full Analysis <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* CORE CAPABILITIES GRID */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
+        <div className="max-w-2xl space-y-2">
+          <p className="text-xs font-bold uppercase tracking-widest text-[#B88B4A] dark:text-[#D4AF77]">
+            Platform Architecture
+          </p>
+          <h2 className="text-2xl sm:text-3xl font-extrabold">
+            Built for Scientific Clarity, Not Fearmongering
+          </h2>
+        </div>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {[
+            {
+              icon: ScanBarcode,
+              title: 'Multi-Source Barcode & OCR',
+              desc: 'Live EAN-13/UPC scanning, photo upload, and AI-assisted label OCR with mandatory user verification.',
+              to: '/scan-label',
+            },
+            {
+              icon: FileSearch,
+              title: 'Hazard vs. Exposure Engine',
+              desc: 'INS/E-numbers, CAS lookup, dose-dependent context, and FSSAI vs. FDA vs. EFSA regulatory views.',
+              to: '/knowledge',
+            },
+            {
+              icon: GitCompare,
+              title: 'Normalized Comparison',
+              desc: 'Compare up to 4 products per 100 g / 100 ml alongside smarter Indian, global, and homemade options.',
+              to: '/compare',
+            },
+            {
+              icon: Sparkles,
+              title: 'Netra AI Assistant',
+              desc: 'Ask questions in English, Hindi, or Hinglish with RAG citations and transparent uncertainty handling.',
+              to: '/netra-ai',
+            },
+          ].map(({ icon: Icon, title, desc, to }) => (
+            <Link
+              key={title}
+              to={to}
+              className="card-surface rounded-2xl p-5 space-y-3 hover:border-[#064E3B] dark:hover:border-[#34D399] transition group"
+            >
+              <div className="w-10 h-10 rounded-xl bg-[#064E3B]/10 dark:bg-[#34D399]/15 text-[#064E3B] dark:text-[#34D399] flex items-center justify-center">
+                <Icon className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <h3 className="font-bold text-base group-hover:text-[#064E3B] dark:group-hover:text-[#34D399]">
+                {title}
+              </h3>
+              <p className="text-xs leading-relaxed text-[#3F4E48] dark:text-[#B7C7C0]">{desc}</p>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {/* SCIENTIFIC TRANSPARENCY & PRIVACY */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 grid md:grid-cols-2 gap-6">
+        <div className="card-surface rounded-3xl p-6 sm:p-8 space-y-4">
+          <div className="flex items-center gap-2 text-[#064E3B] dark:text-[#34D399]">
+            <BookOpen className="w-5 h-5" />
+            <h2 className="text-xl font-extrabold">Scientific Transparency</h2>
+          </div>
+          <p className="text-sm text-[#3F4E48] dark:text-[#B7C7C0] leading-relaxed">
+            Every health score uses deterministic, version-controlled rules rather than unverified AI
+            guesses. When essential nutrition or ingredient fields are missing, Aahar_Netra clearly
+            reports <strong>Insufficient data</strong> instead of inventing numbers.
+          </p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            {['FSSAI', 'WHO / JECFA', 'ICMR-NIN', 'EFSA', 'US FDA', 'IARC', 'PubChem', 'Open Food Facts'].map(
+              (src) => (
+                <span
+                  key={src}
+                  className="px-3 py-1 rounded-full text-xs font-semibold bg-black/5 dark:bg-white/10"
+                >
+                  {src}
+                </span>
+              )
+            )}
+          </div>
+        </div>
+
+        <div className="card-surface rounded-3xl p-6 sm:p-8 space-y-4">
+          <div className="flex items-center gap-2 text-[#B88B4A] dark:text-[#D4AF77]">
+            <Lock className="w-5 h-5" />
+            <h2 className="text-xl font-extrabold">Privacy & Consent First</h2>
+          </div>
+          <p className="text-sm text-[#3F4E48] dark:text-[#B7C7C0] leading-relaxed">
+            Sensitive allergy and dietary preferences are never stored without your explicit consent.
+            You can export your complete data as JSON or permanently delete your account at any time.
+            Shared product cards omit all personal health details.
+          </p>
+          <div className="flex gap-4 text-xs font-bold">
+            <Link to="/privacy" className="text-[#064E3B] dark:text-[#34D399] hover:underline">
+              Read Privacy Policy →
+            </Link>
+            <Link to="/terms" className="text-[#064E3B] dark:text-[#34D399] hover:underline">
+              Terms & Disclaimers →
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* TRINETRA TANDAV BRAND ATTRIBUTION */}
+      <section className="max-w-5xl mx-auto px-4 sm:px-6">
+        <div className="rounded-3xl bg-[#0B1613] text-[#F8F5ED] border border-[#D4AF77]/30 p-7 sm:p-10 flex flex-col md:flex-row items-center gap-8">
+          <AaharNetraLogo className="w-20 h-20 shrink-0" />
+          <div className="space-y-3 text-center md:text-left flex-1">
+            <span className="inline-block text-[11px] font-bold uppercase tracking-widest text-[#D4AF77]">
+              Powered by Trinetra Tandav
+            </span>
+            <h2 className="text-2xl font-extrabold">
+              The Third Eye for Everyday Consumer Awareness
+            </h2>
+            <p className="text-sm text-[#B7C7C0] leading-relaxed">
+              Inspired by the clarity of Trinetra — seeing what ordinary eyes overlook on crowded
+              packaging. Founded to bring calm, disciplined, evidence-based literacy to households in
+              India and around the world.
+            </p>
+            <div className="flex flex-wrap justify-center md:justify-start gap-3 pt-1">
+              <a
+                href="https://www.instagram.com/trinetra_tandav/"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#34D399] text-[#0B1613] font-bold text-xs hover:bg-emerald-400 transition"
+              >
+                Follow @trinetra_tandav on Instagram
+              </a>
+              <Link
+                to="/about"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-[#F8F5ED] font-semibold text-xs transition"
+              >
+                About Trinetra Tandav
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* FAQ */}
+      <section className="max-w-4xl mx-auto px-4 sm:px-6 space-y-4">
+        <h2 className="text-2xl font-extrabold text-center">Frequently Asked Questions</h2>
+        <div className="space-y-2.5">
+          {FAQS.map((item) => (
+            <details key={item.q} className="card-surface rounded-2xl p-4 group">
+              <summary className="flex items-center justify-between cursor-pointer font-bold text-sm list-none">
+                <span>{item.q}</span>
+                <ChevronDown className="w-4 h-4 shrink-0 transition group-open:rotate-180" />
+              </summary>
+              <p className="mt-3 text-xs sm:text-sm text-[#3F4E48] dark:text-[#B7C7C0] leading-relaxed">
+                {item.a}
+              </p>
+            </details>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

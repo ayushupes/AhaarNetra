@@ -1,21 +1,85 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import { LanguageProvider } from './context/LanguageContext';
-import Home from './pages/Home';
-import Scan from './pages/Scan';
-import ProductResult from './pages/ProductResult';
-import './App.css';
+import React, { Suspense, lazy } from 'react';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { AppProvider } from './context/AppContext';
+import { AppShell } from './components/AppShell';
+import { AaharNetraLogo } from './components/AaharNetraLogo';
+
+const Home = lazy(() => import('./pages/Home'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Scan = lazy(() => import('./pages/Scan'));
+const ScanLabel = lazy(() => import('./pages/ScanLabel'));
+const ProductResult = lazy(() => import('./pages/ProductResult'));
+const Knowledge = lazy(() => import('./pages/Knowledge'));
+const Compare = lazy(() => import('./pages/Compare'));
+const CalculatorPage = lazy(() => import('./pages/Calculator'));
+const Alternatives = lazy(() => import('./pages/Alternatives'));
+const NetraAI = lazy(() => import('./pages/NetraAI'));
+const History = lazy(() => import('./pages/History'));
+const Favorites = lazy(() => import('./pages/Favorites'));
+const Tracker = lazy(() => import('./pages/Tracker'));
+const Awareness = lazy(() => import('./pages/Awareness'));
+const Auth = lazy(() => import('./pages/Auth'));
+const Onboarding = lazy(() => import('./pages/Onboarding'));
+const Profile = lazy(() => import('./pages/Profile'));
+const Settings = lazy(() => import('./pages/Settings'));
+const About = lazy(() => import('./pages/About'));
+const Admin = lazy(() => import('./pages/Admin'));
+const PrivacyPolicy = lazy(() => import('./pages/Legal').then((m) => ({ default: m.PrivacyPolicy })));
+const TermsDisclaimers = lazy(() => import('./pages/Legal').then((m) => ({ default: m.TermsDisclaimers })));
+
+function RouteFallback() {
+  return (
+    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3">
+      <AaharNetraLogo className="w-12 h-12 animate-pulse" />
+      <p className="text-xs font-semibold text-[#3F4E48] dark:text-[#B7C7C0]">
+        Loading Aahar_Netra...
+      </p>
+    </div>
+  );
+}
+
+export function AppRoutes() {
+  return (
+    <AppShell>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/auth" element={<Auth />} />
+          <Route path="/onboarding" element={<Onboarding />} />
+          <Route path="/scan" element={<Scan />} />
+          <Route path="/scan-label" element={<ScanLabel />} />
+          <Route path="/product/:barcode" element={<ProductResult />} />
+          <Route path="/product/id/:id" element={<ProductResult />} />
+          <Route path="/knowledge" element={<Knowledge />} />
+          <Route path="/knowledge/:slug" element={<Knowledge />} />
+          <Route path="/calculator" element={<CalculatorPage />} />
+          <Route path="/alternatives/:barcode" element={<Alternatives />} />
+          <Route path="/compare" element={<Compare />} />
+          <Route path="/netra-ai" element={<NetraAI />} />
+          <Route path="/history" element={<History />} />
+          <Route path="/favorites" element={<Favorites />} />
+          <Route path="/tracker" element={<Tracker />} />
+          <Route path="/awareness" element={<Awareness />} />
+          <Route path="/profile" element={<Profile />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/privacy" element={<PrivacyPolicy />} />
+          <Route path="/terms" element={<TermsDisclaimers />} />
+          <Route path="/admin" element={<Admin />} />
+        </Routes>
+      </Suspense>
+    </AppShell>
+  );
+}
 
 function App() {
   return (
-    <LanguageProvider>
+    <AppProvider>
       <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/scan" element={<Scan />} />
-          <Route path="/product/:barcode" element={<ProductResult />} />
-        </Routes>
+        <AppRoutes />
       </BrowserRouter>
-    </LanguageProvider>
+    </AppProvider>
   );
 }
 

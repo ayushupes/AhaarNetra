@@ -1,0 +1,18 @@
+{
+  "name": "Aahar_Netra — The Third Eye for What You Consume",
+  "short_name": "Aahar_Netra",
+  "description": "Scan products, understand ingredients and nutrition with evidence-based insights, and consult Netra AI. Powered by Trinetra Tandav.",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#0B1613",
+  "theme_color": "#064E3B",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

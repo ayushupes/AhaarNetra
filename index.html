@@ -2,17 +2,32 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ahaar Netra — खाने का असली सच | Food Barcode Scanner</title>
-    <!-- Google Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <title>Aahar_Netra — The Third Eye for What You Consume | Powered by Trinetra Tandav</title>
+    <meta name="description" content="Scan any supported product. Understand its ingredients, nutrition, exposure risks, and safer alternatives with evidence-based AI insights." />
+    <meta name="theme-color" content="#0B1613" />
+    <meta property="og:title" content="Aahar_Netra — The Third Eye for What You Consume" />
+    <meta property="og:description" content="Scan. Understand. Choose Wisely. Evidence-based food, skincare, and consumer product intelligence powered by Trinetra Tandav." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og-card.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('aahar_theme') || 'system';
+          var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#FDFBF7] font-['Plus_Jakarta_Sans',_sans-serif] text-[#1A362D]">
+  <body class="bg-[#F8F5ED] dark:bg-[#0B1613] text-[#0B1613] dark:text-[#F8F5ED] antialiased selection:bg-[#064E3B] selection:text-[#F8F5ED]">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
-

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" fill="none">
+  <rect width="1200" height="630" fill="#0B1613"/>
+  <circle cx="1020" cy="140" r="240" fill="#064E3B" opacity="0.45"/>
+  <circle cx="180" cy="520" r="200" fill="#064E3B" opacity="0.3"/>
+  <text x="90" y="135" fill="#D4AF77" font-family="sans-serif" font-size="22" font-weight="700" letter-spacing="4">POWERED BY TRINETRA TANDAV</text>
+  <text x="90" y="255" fill="#F8F5ED" font-family="sans-serif" font-size="76" font-weight="800">Aahar_Netra</text>
+  <text x="90" y="325" fill="#34D399" font-family="sans-serif" font-size="36" font-weight="600">The Third Eye for What You Consume.</text>
+  <text x="90" y="405" fill="#CBD5E1" font-family="sans-serif" font-size="26">Scan barcodes &amp; labels. Understand ingredients, nutrition, exposure risk &amp; safer alternatives.</text>
+  <rect x="90" y="475" width="330" height="58" rx="29" fill="#064E3B" stroke="#34D399" stroke-width="2"/>
+  <text x="130" y="512" fill="#F8F5ED" font-family="sans-serif" font-size="22" font-weight="700">Scan. Understand. Choose Wisely.</text>
+</svg>

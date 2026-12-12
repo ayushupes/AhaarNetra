@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: aahar-netra-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: ENABLE_SEED_DEMO_USERS
+        value: "false"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: AI_PROVIDER
+        value: auto
+      - key: ALLOWED_ORIGINS
+        value: https://aahar-netra.pages.dev,https://aahar-netra.vercel.app
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false

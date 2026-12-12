@@ -1,3 +1,64 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --bg-primary: #f8f5ed;
+  --bg-surface: #ffffff;
+  --bg-muted: #efeadd;
+  --text-primary: #0b1613;
+  --text-secondary: #3f4e48;
+  --accent-forest: #064e3b;
+  --accent-emerald: #059669;
+  --accent-gold: #b88b4a;
+  --border-subtle: rgba(11, 22, 19, 0.1);
+}
+
+.dark {
+  --bg-primary: #0b1613;
+  --bg-surface: #11221d;
+  --bg-muted: #162c25;
+  --text-primary: #f8f5ed;
+  --text-secondary: #b7c7c0;
+  --accent-forest: #064e3b;
+  --accent-emerald: #34d399;
+  --accent-gold: #d4af77;
+  --border-subtle: rgba(248, 245, 237, 0.12);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+html.text-scale-large {
+  font-size: 112.5%;
+}
+
+html.text-scale-xl {
+  font-size: 125%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+:focus-visible {
+  outline: 2px solid #34d399;
+  outline-offset: 2px;
+}
+
+.card-surface {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}

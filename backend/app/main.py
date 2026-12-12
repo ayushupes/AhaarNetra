@@ -1,0 +1,97 @@
+import logging
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+
+from app.api.v1 import admin, auth, chat, ingredients, products, recommendations, user_data
+from app.core.config import get_settings
+from app.db.base import Base
+from app.db.seed import seed_database
+from app.db.session import SessionLocal, engine
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+)
+logger = logging.getLogger("aahar_netra")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Ensure schema exists in dev/test and seed initial reference data idempotently
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        seed_database(db)
+    finally:
+        db.close()
+    yield
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title=settings.app_name,
+        version=settings.app_version,
+        description=(
+            "Aahar_Netra — The Third Eye for What You Consume (Powered by Trinetra Tandav). "
+            "Evidence-based product, nutrition, chemical intelligence, and Netra AI API."
+        ),
+        docs_url="/docs",
+        redoc_url="/redoc",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+    @app.middleware("http")
+    async def security_and_latency_middleware(request: Request, call_next):
+        start = time.perf_counter()
+        response = await call_next(request)
+        elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
+        response.headers["X-Response-Time-Ms"] = str(elapsed_ms)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
+
+    @app.get("/health", tags=["Health"])
+    @app.get("/api/v1/health", tags=["Health"])
+    def health_check():
+        db_ok = True
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+        except Exception:
+            db_ok = False
+        return {
+            "status": "ok" if db_ok else "degraded",
+            "app": settings.app_name,
+            "version": settings.app_version,
+            "environment": settings.environment,
+            "database": "connected" if db_ok else "error",
+            "ai_provider_mode": settings.ai_provider,
+        }
+
+    api_prefix = "/api/v1"
+    app.include_router(auth.router, prefix=api_prefix)
+    app.include_router(products.router, prefix=api_prefix)
+    app.include_router(ingredients.router, prefix=api_prefix)
+    app.include_router(recommendations.router, prefix=api_prefix)
+    app.include_router(chat.router, prefix=api_prefix)
+    app.include_router(user_data.router, prefix=api_prefix)
+    app.include_router(admin.router, prefix=api_prefix)
+
+    return app
+
+
+app = create_app()
