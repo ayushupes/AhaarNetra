@@ -122,10 +122,10 @@ export default function Dashboard() {
           />
         </form>
 
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
           <button
             onClick={() => setSelectedCat('')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition ${
+            className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition ${
               !selectedCat
                 ? 'bg-[#064E3B] text-white dark:bg-[#34D399] dark:text-[#0B1613]'
                 : 'card-surface'
@@ -137,7 +137,7 @@ export default function Dashboard() {
             <button
               key={c.slug}
               onClick={() => setSelectedCat(c.slug)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition ${
+              className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition ${
                 selectedCat === c.slug
                   ? 'bg-[#064E3B] text-white dark:bg-[#34D399] dark:text-[#0B1613]'
                   : 'card-surface'

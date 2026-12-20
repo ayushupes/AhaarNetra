@@ -28,6 +28,11 @@
 
 html {
   scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  overflow-x: hidden;
 }
 
 html.text-scale-large {
@@ -61,6 +66,48 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .card-surface {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
+}
+
+/* Spatial 3D Depth & Mobile Touch Utilities */
+.spatial-stage {
+  perspective: 1200px;
+}
+
+.spatial-card-3d {
+  transform-style: preserve-3d;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 280ms ease;
+  box-shadow:
+    0 22px 45px -18px rgba(6, 78, 59, 0.22),
+    0 8px 18px -8px rgba(11, 22, 19, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.dark .spatial-card-3d {
+  box-shadow:
+    0 24px 55px -18px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(52, 211, 153, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.spatial-layer-1 {
+  transform: translateZ(18px);
+}
+
+.spatial-layer-2 {
+  transform: translateZ(34px);
+}
+
+.pb-safe {
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 #qr-reader {

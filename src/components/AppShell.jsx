@@ -88,15 +88,15 @@ export function AppShell({ children }) {
             ))}
           </nav>
 
-          <div className="flex items-center gap-2">
-            <div className="hidden sm:block">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <div>
               <LanguageToggle compact />
             </div>
             <button
               onClick={cycleTheme}
               aria-label={`Theme mode: ${theme}. Click to switch.`}
               title={`Theme: ${theme}`}
-              className="p-2 rounded-full card-surface hover:opacity-85 transition"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full card-surface hover:opacity-85 transition"
             >
               {theme === 'dark' ? (
                 <Moon className="w-4 h-4 text-[#D4AF77]" />
@@ -107,7 +107,7 @@ export function AppShell({ children }) {
 
             <Link
               to={user ? '/profile' : '/auth'}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-[#064E3B] text-[#F8F5ED] dark:bg-[#34D399] dark:text-[#0B1613] hover:opacity-90 transition"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#064E3B] text-[#F8F5ED] dark:bg-[#34D399] dark:text-[#0B1613] hover:opacity-90 transition shadow-sm"
             >
               <User className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{user ? user.full_name.split(' ')[0] : t('login')}</span>
@@ -149,13 +149,13 @@ export function AppShell({ children }) {
       {/* Mobile Bottom Navigation: Home | Explore | Scan (Central Prominent) | Netra AI | Profile */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-black/10 dark:border-white/10 bg-[#F8F5ED]/95 dark:bg-[#0B1613]/95 backdrop-blur-md px-2 py-1.5"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-black/10 dark:border-white/10 bg-[#F8F5ED]/95 dark:bg-[#0B1613]/95 backdrop-blur-md px-2 pt-1.5 pb-safe shadow-[0_-8px_24px_-8px_rgba(0,0,0,0.18)]"
       >
         <div className="max-w-md mx-auto grid grid-cols-5 items-end text-[11px] font-semibold">
           <NavLink
             to="/dashboard"
             className={({ isActive }) =>
-              `flex flex-col items-center gap-0.5 py-1 ${
+              `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 ${
                 isActive ? 'text-[#064E3B] dark:text-[#34D399]' : 'text-[#3F4E48] dark:text-[#B7C7C0]'
               }`
             }
@@ -167,7 +167,7 @@ export function AppShell({ children }) {
           <NavLink
             to="/knowledge"
             className={({ isActive }) =>
-              `flex flex-col items-center gap-0.5 py-1 ${
+              `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 ${
                 isActive ? 'text-[#064E3B] dark:text-[#34D399]' : 'text-[#3F4E48] dark:text-[#B7C7C0]'
               }`
             }
@@ -178,19 +178,19 @@ export function AppShell({ children }) {
 
           <NavLink
             to="/scan"
-            className="flex flex-col items-center -mt-5"
+            className="flex flex-col items-center -mt-6 active:scale-95 transition-transform"
             aria-label={t('navScan')}
           >
-            <span className="w-14 h-14 rounded-full bg-[#064E3B] dark:bg-[#34D399] text-[#F8F5ED] dark:text-[#0B1613] shadow-lg flex items-center justify-center ring-4 ring-[#F8F5ED] dark:ring-[#0B1613]">
-              <ScanBarcode className="w-6 h-6" />
+            <span className="w-14 h-14 rounded-2xl rotate-3 bg-gradient-to-br from-[#064E3B] to-[#0B1613] dark:from-[#34D399] dark:to-[#10B981] text-[#F8F5ED] dark:text-[#0B1613] shadow-[0_10px_24px_-6px_rgba(6,78,59,0.65)] flex items-center justify-center ring-4 ring-[#F8F5ED] dark:ring-[#0B1613]">
+              <ScanBarcode className="w-6 h-6 -rotate-3" />
             </span>
-            <span className="mt-0.5 font-bold text-[#064E3B] dark:text-[#34D399]">{t('navScan')}</span>
+            <span className="mt-1 font-extrabold text-[#064E3B] dark:text-[#34D399]">{t('navScan')}</span>
           </NavLink>
 
           <NavLink
             to="/netra-ai"
             className={({ isActive }) =>
-              `flex flex-col items-center gap-0.5 py-1 ${
+              `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 ${
                 isActive ? 'text-[#064E3B] dark:text-[#34D399]' : 'text-[#3F4E48] dark:text-[#B7C7C0]'
               }`
             }
@@ -202,7 +202,7 @@ export function AppShell({ children }) {
           <NavLink
             to={user ? '/profile' : '/auth'}
             className={({ isActive }) =>
-              `flex flex-col items-center gap-0.5 py-1 ${
+              `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 ${
                 isActive ? 'text-[#064E3B] dark:text-[#34D399]' : 'text-[#3F4E48] dark:text-[#B7C7C0]'
               }`
             }
