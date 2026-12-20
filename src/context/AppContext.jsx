@@ -12,7 +12,7 @@ export function AppProvider({ children }) {
     return translations[browserLang] ? browserLang : 'en';
   });
 
-  const [theme, setThemeState] = useState(() => localStorage.getItem('aahar_theme') || 'system');
+  const [theme, setThemeState] = useState('dark');
   const [jurisdiction, setJurisdictionState] = useState(
     () => localStorage.getItem('aahar_jurisdiction') || 'FSSAI'
   );
@@ -21,6 +21,9 @@ export function AppProvider({ children }) {
   );
   const [reducedMotion, setReducedMotionState] = useState(
     () => localStorage.getItem('aahar_reduced_motion') === 'true'
+  );
+  const [goal, setGoalState] = useState(
+    () => localStorage.getItem('aahar_goal') || 'build_muscle'
   );
 
   const [user, setUser] = useState(null);
@@ -39,9 +42,14 @@ export function AppProvider({ children }) {
     localStorage.setItem('aahar_lang', next);
   }, []);
 
-  const setTheme = useCallback((next) => {
-    setThemeState(next);
-    localStorage.setItem('aahar_theme', next);
+  const setTheme = useCallback(() => {
+    setThemeState('dark');
+    localStorage.setItem('aahar_theme', 'dark');
+  }, []);
+
+  const setGoal = useCallback((next) => {
+    setGoalState(next);
+    localStorage.setItem('aahar_goal', next);
   }, []);
 
   const setJurisdiction = useCallback((next) => {
@@ -59,12 +67,10 @@ export function AppProvider({ children }) {
     localStorage.setItem('aahar_reduced_motion', String(Boolean(next)));
   }, []);
 
-  // Apply theme, dir, textSize, reducedMotion to <html>
+  // Apply unified Tandav dark theme, dir, textSize, reducedMotion to <html>
   useEffect(() => {
     const root = document.documentElement;
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const isDark = theme === 'dark' || (theme === 'system' && prefersDark);
-    root.classList.toggle('dark', isDark);
+    root.classList.add('dark');
 
     root.classList.remove('text-scale-large', 'text-scale-xl');
     if (textSize === 'large') root.classList.add('text-scale-large');
@@ -160,6 +166,8 @@ export function AppProvider({ children }) {
         setTextSize,
         reducedMotion,
         setReducedMotion,
+        goal,
+        setGoal,
         user,
         setUser,
         authLoading,

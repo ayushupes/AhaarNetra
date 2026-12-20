@@ -1,53 +1,63 @@
 import React from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import {
   Activity,
-  BookOpen,
-  Compass,
+  Dumbbell,
   GitCompare,
+  HelpCircle,
   Home,
-  Moon,
+  Languages,
   ScanBarcode,
   ShieldAlert,
-  Sparkles,
-  Sun,
   User,
   WifiOff,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { BrandWordmark } from './AaharNetraLogo';
-import LanguageToggle from './LanguageToggle';
+
+function getInitials(fullName) {
+  if (!fullName) return '';
+  const parts = String(fullName).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 export function AppShell({ children }) {
-  const { theme, setTheme, user, isOnline, compareBasket, t } = useApp();
-  const location = useLocation();
-  const isLanding = location.pathname === '/';
+  const { lang, setLang, textSize, setTextSize, user, isOnline, compareBasket, t } = useApp();
 
-  const cycleTheme = () => {
-    if (theme === 'system') setTheme('dark');
-    else if (theme === 'dark') setTheme('light');
-    else setTheme('system');
+  const isBiggerText = textSize !== 'normal';
+  const toggleBiggerText = () => {
+    setTextSize(isBiggerText ? 'normal' : 'large');
+  };
+
+  const toggleLanguage = () => {
+    setLang(lang === 'hi' ? 'en' : 'hi');
   };
 
   const desktopLinks = [
-    { to: '/dashboard', label: t('navHome'), icon: Home },
-    { to: '/knowledge', label: t('navExplore'), icon: BookOpen },
+    { to: '/', label: t('navHome'), icon: Home, end: true },
     { to: '/scan', label: t('navScan'), icon: ScanBarcode },
-    { to: '/compare', label: `${t('navCompare')}${compareBasket.length ? ` (${compareBasket.length})` : ''}`, icon: GitCompare },
-    { to: '/netra-ai', label: t('navNetraAI'), icon: Sparkles },
+    {
+      to: '/compare',
+      label: `${t('navCompare')}${compareBasket.length ? ` (${compareBasket.length})` : ''}`,
+      icon: GitCompare,
+    },
     { to: '/tracker', label: t('navTracker'), icon: Activity },
-    { to: '/awareness', label: t('navAwareness'), icon: Compass },
+    { to: '/awareness', label: t('navAwareness'), icon: HelpCircle },
   ];
 
   if (user && (user.role === 'admin' || user.role === 'moderator')) {
     desktopLinks.push({ to: '/admin', label: t('navAdmin'), icon: ShieldAlert });
   }
 
+  const userInitials = getInitials(user?.full_name);
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8F5ED] dark:bg-[#0B1613] text-[#0B1613] dark:text-[#F8F5ED]">
+    <div className="min-h-screen flex flex-col bg-[#0D0D10] text-[#F3F3F5]">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-[#064E3B] focus:text-white focus:px-4 focus:py-2 focus:rounded-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-[#E11D2E] focus:text-white focus:px-4 focus:py-2 focus:rounded-lg"
       >
         Skip to main content
       </a>
@@ -55,62 +65,87 @@ export function AppShell({ children }) {
       {!isOnline && (
         <div
           role="status"
-          className="bg-amber-600 text-white text-xs font-semibold px-4 py-2 text-center flex items-center justify-center gap-2"
+          className="bg-[#2A1216] border-b border-[#E11D2E]/50 text-[#F3F3F5] text-sm font-semibold px-4 py-2 text-center flex items-center justify-center gap-2"
         >
-          <WifiOff className="w-4 h-4" />
+          <WifiOff className="w-4 h-4 text-[#FF5A64]" aria-hidden="true" />
           <span>{t('offlineBanner')}</span>
         </div>
       )}
 
       {/* Top Navigation */}
-      <header className="sticky top-0 z-40 border-b border-black/10 dark:border-white/10 bg-[#F8F5ED]/90 dark:bg-[#0B1613]/90 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <Link to={isLanding ? '/' : '/dashboard'} className="shrink-0">
-            <BrandWordmark showTagline={false} />
+      <header className="sticky top-0 z-40 border-b border-[#2C2C34] bg-[#0D0D10]/95 backdrop-blur-md">
+        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 min-h-[72px] flex items-center justify-between gap-3">
+          <Link to="/" className="shrink-0" aria-label="Aahar Netra home">
+            <BrandWordmark />
           </Link>
 
-          <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-1">
-            {desktopLinks.map(({ to, label, icon: Icon }) => (
+          <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-1.5">
+            {desktopLinks.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
                 to={to}
+                end={end}
                 className={({ isActive }) =>
-                  `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+                  `min-h-[48px] inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[16px] font-semibold transition-colors duration-150 ${
                     isActive
-                      ? 'bg-[#064E3B] text-[#F8F5ED] dark:bg-[#34D399] dark:text-[#0B1613]'
-                      : 'text-[#3F4E48] dark:text-[#B7C7C0] hover:bg-black/5 dark:hover:bg-white/10'
+                      ? 'bg-[#1F1F26] text-[#F3F3F5] border border-[#2C2C34]'
+                      : 'text-[#B4B6C0] hover:text-[#F3F3F5] hover:bg-[#17171C]'
                   }`
                 }
               >
-                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{label}</span>
               </NavLink>
             ))}
           </nav>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <div>
-              <LanguageToggle compact />
-            </div>
+          {/* Header Accessibility & Auth Controls */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={cycleTheme}
-              aria-label={`Theme mode: ${theme}. Click to switch.`}
-              title={`Theme: ${theme}`}
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full card-surface hover:opacity-85 transition"
+              type="button"
+              onClick={toggleBiggerText}
+              aria-pressed={isBiggerText}
+              aria-label="Aa Bigger text"
+              className={`min-h-[48px] min-w-[48px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 rounded-xl border text-[15px] font-bold transition-colors duration-150 ${
+                isBiggerText
+                  ? 'bg-[#2A1216] border-[#E11D2E] text-[#F3F3F5]'
+                  : 'bg-[#17171C] border-[#2C2C34] text-[#F3F3F5] hover:bg-[#1F1F26]'
+              }`}
             >
-              {theme === 'dark' ? (
-                <Moon className="w-4 h-4 text-[#D4AF77]" />
-              ) : (
-                <Sun className="w-4 h-4 text-[#E88B2E]" />
-              )}
+              <span>Aa</span>
+              <span className="hidden sm:inline">{t('biggerText')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleLanguage}
+              aria-label="Switch language between English and Hindi"
+              className="min-h-[48px] min-w-[48px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 rounded-xl bg-[#17171C] border border-[#2C2C34] text-[#F3F3F5] hover:bg-[#1F1F26] text-[15px] font-bold transition-colors duration-150"
+            >
+              <Languages className="w-4 h-4 text-[#C9CCD3] shrink-0 sm:hidden" aria-hidden="true" />
+              <span className="sm:hidden">{lang === 'hi' ? 'EN' : 'हिं'}</span>
+              <span className="hidden sm:inline">
+                {lang === 'hi' ? 'हिंदी / English' : 'English / हिंदी'}
+              </span>
             </button>
 
             <Link
               to={user ? '/profile' : '/auth'}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#064E3B] text-[#F8F5ED] dark:bg-[#34D399] dark:text-[#0B1613] hover:opacity-90 transition shadow-sm"
+              className="hidden lg:inline-flex min-h-[48px] items-center gap-2 px-4 py-2 rounded-xl bg-[#17171C] border border-[#2C2C34] hover:border-[#E11D2E] text-[15px] font-bold text-[#F3F3F5] transition-colors duration-150"
             >
-              <User className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{user ? user.full_name.split(' ')[0] : t('login')}</span>
+              {user && userInitials ? (
+                <>
+                  <span className="w-7 h-7 rounded-full bg-[#2A1216] border border-[#E11D2E] text-[#F3F3F5] text-xs font-extrabold inline-flex items-center justify-center">
+                    {userInitials}
+                  </span>
+                  <span>{t('navProfile')}</span>
+                </>
+              ) : (
+                <>
+                  <User className="w-4 h-4 text-[#FF5A64]" aria-hidden="true" />
+                  <span>{t('navProfile')}</span>
+                </>
+              )}
             </Link>
           </div>
         </div>
@@ -121,94 +156,102 @@ export function AppShell({ children }) {
         {children}
       </main>
 
-      {/* Footer (desktop & non-intrusive) */}
-      <footer className="border-t border-black/10 dark:border-white/10 py-8 px-4 sm:px-6 text-xs text-[#3F4E48] dark:text-[#B7C7C0] mb-16 lg:mb-0">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="text-center sm:text-left space-y-1">
-            <p className="font-bold text-[#0B1613] dark:text-[#F8F5ED]">
-              Aahar_Netra — {t('tagline')} ({t('poweredBy')})
+      {/* Tandav Footer */}
+      <footer className="max-w-[1240px] w-full mx-auto px-4 sm:px-6 pt-6 pb-8 text-[15px] text-[#B4B6C0] mb-20 lg:mb-0">
+        {/* Red fading divider + small silver dumbbell */}
+        <div className="flex items-center gap-4 mb-6" aria-hidden="true">
+          <div className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[#E11D2E]" />
+          <Dumbbell className="w-5 h-5 text-[#C9CCD3] shrink-0" />
+          <div className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#E11D2E]" />
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
+          <div className="space-y-1">
+            <p className="text-[#CFD0D7] font-medium">
+              आहार नेत्र — {t('tagline')}
             </p>
-            <p>{t('disclaimer')}</p>
+            <p className="text-[13px] text-[#8E909B]">{t('disclaimer')}</p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-4 font-semibold">
-            <Link to="/about" className="hover:underline">About Trinetra Tandav</Link>
-            <Link to="/privacy" className="hover:underline">Privacy</Link>
-            <Link to="/terms" className="hover:underline">Terms</Link>
-            <a
-              href="https://www.instagram.com/trinetra_tandav/"
-              target="_blank"
-              rel="noreferrer"
-              className="text-[#064E3B] dark:text-[#34D399] hover:underline"
-            >
-              @trinetra_tandav
-            </a>
+
+          <div className="flex flex-col sm:items-end gap-2">
+            <p className="font-semibold text-[#CFD0D7]">
+              Aahar Netra × Trinetra_Tandav ·{' '}
+              <span className="text-[#E8B04B]">हर हर महादेव</span>
+            </p>
+            <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 text-[14px] font-semibold">
+              <Link to="/about" className="hover:text-[#F3F3F5] py-1">About</Link>
+              <Link to="/knowledge" className="hover:text-[#F3F3F5] py-1">Ingredients</Link>
+              <Link to="/netra-ai" className="hover:text-[#F3F3F5] py-1">Netra AI</Link>
+              <Link to="/privacy" className="hover:text-[#F3F3F5] py-1">Privacy</Link>
+              <Link to="/terms" className="hover:text-[#F3F3F5] py-1">Terms</Link>
+            </div>
           </div>
         </div>
       </footer>
 
-      {/* Mobile Bottom Navigation: Home | Explore | Scan (Central Prominent) | Netra AI | Profile */}
+      {/* Mobile Bottom Tab Bar: Home | Compare | Raised Red Scan | My Day | Help */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-black/10 dark:border-white/10 bg-[#F8F5ED]/95 dark:bg-[#0B1613]/95 backdrop-blur-md px-2 pt-1.5 pb-safe shadow-[0_-8px_24px_-8px_rgba(0,0,0,0.18)]"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#2C2C34] bg-[#131317] px-2 pt-1.5 pb-safe"
       >
-        <div className="max-w-md mx-auto grid grid-cols-5 items-end text-[11px] font-semibold">
+        <div className="max-w-md mx-auto grid grid-cols-5 items-end text-[12px] font-semibold">
           <NavLink
-            to="/dashboard"
+            to="/"
+            end
             className={({ isActive }) =>
-              `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 ${
-                isActive ? 'text-[#064E3B] dark:text-[#34D399]' : 'text-[#3F4E48] dark:text-[#B7C7C0]'
+              `min-h-[52px] flex flex-col items-center justify-center gap-0.5 py-1 transition-colors ${
+                isActive ? 'text-[#FF5A64]' : 'text-[#B4B6C0]'
               }`
             }
           >
-            <Home className="w-5 h-5" />
+            <Home className="w-5 h-5" aria-hidden="true" />
             <span>{t('navHome')}</span>
           </NavLink>
 
           <NavLink
-            to="/knowledge"
+            to="/compare"
             className={({ isActive }) =>
-              `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 ${
-                isActive ? 'text-[#064E3B] dark:text-[#34D399]' : 'text-[#3F4E48] dark:text-[#B7C7C0]'
+              `min-h-[52px] flex flex-col items-center justify-center gap-0.5 py-1 transition-colors ${
+                isActive ? 'text-[#FF5A64]' : 'text-[#B4B6C0]'
               }`
             }
           >
-            <BookOpen className="w-5 h-5" />
-            <span>{t('navExplore')}</span>
+            <GitCompare className="w-5 h-5" aria-hidden="true" />
+            <span>{t('navCompare')}</span>
           </NavLink>
 
           <NavLink
             to="/scan"
-            className="flex flex-col items-center -mt-6 active:scale-95 transition-transform"
-            aria-label={t('navScan')}
+            className="flex flex-col items-center justify-center -mt-6 pb-1 active:scale-95 transition-transform"
           >
-            <span className="w-14 h-14 rounded-2xl rotate-3 bg-gradient-to-br from-[#064E3B] to-[#0B1613] dark:from-[#34D399] dark:to-[#10B981] text-[#F8F5ED] dark:text-[#0B1613] shadow-[0_10px_24px_-6px_rgba(6,78,59,0.65)] flex items-center justify-center ring-4 ring-[#F8F5ED] dark:ring-[#0B1613]">
-              <ScanBarcode className="w-6 h-6 -rotate-3" />
+            <span className="w-14 h-14 rounded-full bg-[#E11D2E] text-white flex items-center justify-center ring-4 ring-[#131317] border border-[#FF5A64]/40">
+              <ScanBarcode className="w-6 h-6" aria-hidden="true" />
             </span>
-            <span className="mt-1 font-extrabold text-[#064E3B] dark:text-[#34D399]">{t('navScan')}</span>
+            <span className="mt-1 font-bold text-[#F3F3F5]">{t('navScan')}</span>
           </NavLink>
 
           <NavLink
-            to="/netra-ai"
+            to="/tracker"
             className={({ isActive }) =>
-              `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 ${
-                isActive ? 'text-[#064E3B] dark:text-[#34D399]' : 'text-[#3F4E48] dark:text-[#B7C7C0]'
+              `min-h-[52px] flex flex-col items-center justify-center gap-0.5 py-1 transition-colors ${
+                isActive ? 'text-[#FF5A64]' : 'text-[#B4B6C0]'
               }`
             }
           >
-            <Sparkles className="w-5 h-5" />
-            <span>{t('navNetraAI')}</span>
+            <Activity className="w-5 h-5" aria-hidden="true" />
+            <span>{t('navTracker')}</span>
           </NavLink>
 
           <NavLink
-            to={user ? '/profile' : '/auth'}
+            to="/awareness"
             className={({ isActive }) =>
-              `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 ${
-                isActive ? 'text-[#064E3B] dark:text-[#34D399]' : 'text-[#3F4E48] dark:text-[#B7C7C0]'
+              `min-h-[52px] flex flex-col items-center justify-center gap-0.5 py-1 transition-colors ${
+                isActive ? 'text-[#FF5A64]' : 'text-[#B4B6C0]'
               }`
             }
           >
-            <User className="w-5 h-5" />
-            <span>{t('navProfile')}</span>
+            <HelpCircle className="w-5 h-5" aria-hidden="true" />
+            <span>{t('navAwareness')}</span>
           </NavLink>
         </div>
       </nav>

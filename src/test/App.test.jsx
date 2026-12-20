@@ -9,7 +9,7 @@ import { ScoreGauge } from '../components/ScoreGauge';
 import { extractValidBarcodeFromText, getZxingReader, isValidGs1Barcode } from '../utils/barcodeDecoder';
 
 describe('Aahar_Netra UI & Accessibility Components', () => {
-  it('renders Landing page with Trinetra Tandav branding and Scan CTA', async () => {
+  it('renders Tandav Home page with Shiva lockup, Scan CTA, goal tiles, and @trinetra_tandav', async () => {
     render(
       <AppProvider>
         <MemoryRouter initialEntries={['/']}>
@@ -17,12 +17,14 @@ describe('Aahar_Netra UI & Accessibility Components', () => {
         </MemoryRouter>
       </AppProvider>
     );
-    expect(await screen.findByText('Know What You Consume.')).toBeInTheDocument();
-    expect(screen.getAllByText(/Scan a Product/i).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/KNOW WHAT'S IN/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Scan a food pack/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/ॐ नमः शिवाय/)).toBeInTheDocument();
+    expect(screen.getByText(/हर हर महादेव/)).toBeInTheDocument();
     expect(screen.getAllByText(/@trinetra_tandav/i).length).toBeGreaterThan(0);
   });
 
-  it('switches language to Hindi via accessible selector', async () => {
+  it('switches language to Hindi and toggles Aa Bigger text in header', async () => {
     render(
       <AppProvider>
         <MemoryRouter initialEntries={['/']}>
@@ -30,10 +32,16 @@ describe('Aahar_Netra UI & Accessibility Components', () => {
         </MemoryRouter>
       </AppProvider>
     );
-    await screen.findByText('Know What You Consume.');
-    const select = screen.getByLabelText('Language selector');
-    fireEvent.change(select, { target: { value: 'hi' } });
-    expect(await screen.findByText('जानें कि आप क्या उपयोग कर रहे हैं।')).toBeInTheDocument();
+    await screen.findByText(/KNOW WHAT'S IN/i);
+
+    const biggerBtn = screen.getByRole('button', { name: /Aa Bigger text/i });
+    fireEvent.click(biggerBtn);
+    expect(localStorage.getItem('aahar_text_size')).toBe('large');
+    expect(document.documentElement.classList.contains('text-scale-large')).toBe(true);
+
+    const langBtn = screen.getByRole('button', { name: /Switch language between English and Hindi/i });
+    fireEvent.click(langBtn);
+    expect(await screen.findByText(/जानें आपके खाने में/)).toBeInTheDocument();
   });
 
   it('renders RiskBadge with text label and ScoreGauge handling insufficient data', () => {
