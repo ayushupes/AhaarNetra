@@ -6,7 +6,7 @@ import { AppProvider } from '../context/AppContext';
 import { AppRoutes } from '../App';
 import { RiskBadge } from '../components/RiskBadge';
 import { ScoreGauge } from '../components/ScoreGauge';
-import { extractValidBarcodeFromText, isValidGs1Barcode } from '../utils/barcodeDecoder';
+import { extractValidBarcodeFromText, getZxingReader, isValidGs1Barcode } from '../utils/barcodeDecoder';
 
 describe('Aahar_Netra UI & Accessibility Components', () => {
   it('renders Landing page with Trinetra Tandav branding and Scan CTA', async () => {
@@ -63,5 +63,6 @@ describe('Aahar_Netra UI & Accessibility Components', () => {
     expect(isValidGs1Barcode('8901058851750')).toBe(false);
     expect(extractValidBarcodeFromText('MRP Rs. 20\n8 909106 030176\nNet Wt 85g')).toBe('8909106030176');
     expect(extractValidBarcodeFromText('Batch 1234567890123')).toBe(null);
+    expect(typeof getZxingReader().decodeWithState).toBe('function');
   });
 });

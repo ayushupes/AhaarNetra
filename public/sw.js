@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aahar-netra-v1';
+const CACHE_NAME = 'aahar-netra-v2';
 const PUBLIC_SHELL = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

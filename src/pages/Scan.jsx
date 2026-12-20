@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Html5Qrcode } from 'html5-qrcode';
 import {
   AlertCircle,
   Camera,
@@ -14,7 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { BARCODE_FORMATS, decodeBarcodeFromFile } from '../utils/barcodeDecoder';
+import { decodeBarcodeFromFile, decodeVideoFrame } from '../utils/barcodeDecoder';
 
 export default function Scan() {
   const navigate = useNavigate();
@@ -23,160 +22,219 @@ export default function Scan() {
   const [manualBarcode, setManualBarcode] = useState('');
   const [cameraError, setCameraError] = useState(null);
   const [cameraErrorDetail, setCameraErrorDetail] = useState('');
+  const [cameraReady, setCameraReady] = useState(false);
   const [statusText, setStatusText] = useState(t('scanInstruction'));
   const [cameras, setCameras] = useState([]);
-  const [cameraIdx, setCameraIdx] = useState(-1); // -1 = automatic rear/default camera
+  const [cameraIdx, setCameraIdx] = useState(-1); // -1 = automatic rear camera
   const [torchOn, setTorchOn] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
   const [uploadError, setUploadError] = useState(null);
   const [uploading, setUploading] = useState(false);
 
-  const scannerRef = useRef(null);
+  const videoRef = useRef(null);
+  const workCanvasRef = useRef(null);
+  const streamRef = useRef(null);
+  const scanTimerRef = useRef(null);
   const camerasRef = useRef([]);
   const detectedRef = useRef(false);
-  const startingRef = useRef(false);
+  const requestIdRef = useRef(0);
 
-  const stopCamera = useCallback(async () => {
-    const instance = scannerRef.current;
-    scannerRef.current = null;
-    if (instance) {
+  const stopCamera = useCallback(() => {
+    requestIdRef.current += 1;
+    if (scanTimerRef.current) {
+      clearTimeout(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
+    const stream = streamRef.current;
+    streamRef.current = null;
+    if (stream) {
       try {
-        if (instance.isScanning) {
-          await instance.stop();
-        }
+        stream.getTracks().forEach((track) => track.stop());
       } catch {
-        // Ignore stop transition noise
-      }
-      try {
-        instance.clear();
-      } catch {
-        // Ignore clear noise
+        // Ignore stop errors
       }
     }
+    if (videoRef.current) {
+      try {
+        videoRef.current.pause();
+        videoRef.current.srcObject = null;
+      } catch {
+        // Ignore cleanup noise
+      }
+    }
+    setCameraReady(false);
     setTorchOn(false);
     setTorchSupported(false);
   }, []);
 
   const startCamera = useCallback(
     async (selectedIdx = -1) => {
-      if (startingRef.current) return;
-      startingRef.current = true;
+      stopCamera();
+      const myReqId = requestIdRef.current;
+
       setCameraError(null);
       setCameraErrorDetail('');
-      setStatusText('Initializing camera...');
+      setCameraReady(false);
+      setStatusText('Opening camera...');
       detectedRef.current = false;
 
-      try {
-        await stopCamera();
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        const msg =
+          typeof window !== 'undefined' && !window.isSecureContext
+            ? 'Live camera requires HTTPS. Use Take Barcode Photo below.'
+            : 'Live camera is not supported inside this browser. Use Take Barcode Photo or Upload Photo below.';
+        setCameraError(msg);
+        setCameraErrorDetail(window?.isSecureContext === false ? 'Insecure context (HTTP)' : 'mediaDevices unavailable');
+        setStatusText('Use photo buttons or Manual / Search');
+        return;
+      }
 
-        const element = document.getElementById('qr-reader');
-        if (!element) return;
-
-        const html5QrCode = new Html5Qrcode('qr-reader', {
-          formatsToSupport: BARCODE_FORMATS,
-          useBarCodeDetectorIfSupported: true,
-          verbose: false,
-        });
-        scannerRef.current = html5QrCode;
-
-        const scanConfig = {
-          fps: 12,
-          qrbox: (vw, vh) => {
-            const w = Math.max(140, Math.min(vw - 24, Math.floor(vw * 0.84)));
-            const h = Math.max(90, Math.min(vh - 24, Math.floor(vh * 0.52)));
-            return { width: w, height: h };
+      // Build safe constraints without pre-acquiring a conflicting stream via getCameras()
+      const constraintList = [];
+      if (selectedIdx >= 0 && camerasRef.current[selectedIdx]?.deviceId) {
+        constraintList.push({
+          audio: false,
+          video: {
+            deviceId: { exact: camerasRef.current[selectedIdx].deviceId },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
           },
-          disableFlip: false,
-        };
+        });
+      }
+      constraintList.push(
+        {
+          audio: false,
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+        },
+        { audio: false, video: { facingMode: 'environment' } },
+        { audio: false, video: true }
+      );
 
-        const onDecode = async (decodedText) => {
-          if (detectedRef.current) return;
-          detectedRef.current = true;
-          setStatusText('Barcode detected. Loading analysis...');
-          if (navigator.vibrate) navigator.vibrate(60);
-          await stopCamera();
-          navigate(`/product/${encodeURIComponent(decodedText)}?method=camera`);
-        };
-
-        // Build ordered fallback targets: explicit selected camera -> rear environment -> any enumerated camera -> front user
-        const targets = [];
-        if (selectedIdx >= 0 && camerasRef.current[selectedIdx]) {
-          targets.push(camerasRef.current[selectedIdx].id);
-        } else {
-          targets.push({ facingMode: 'environment' });
-          const available = await Html5Qrcode.getCameras().catch(() => []);
-          if (available.length) {
-            camerasRef.current = available;
-            setCameras(available);
-            const rear = available.find((c) => /back|rear|environment/i.test(c.label || ''));
-            if (rear) targets.push(rear.id);
-            targets.push(available[0].id);
-          }
-          targets.push({ facingMode: 'user' });
-        }
-
-        let started = false;
-        let lastErr = null;
-        for (const target of targets) {
-          if (!scannerRef.current) break;
-          try {
-            await html5QrCode.start(target, scanConfig, onDecode, () => {});
-            started = true;
-            break;
-          } catch (err) {
-            lastErr = err;
-            const errStr = String(err || '');
-            // Permission denied won't succeed on fallback targets
-            if (errStr.includes('NotAllowed') || errStr.includes('Permission')) {
-              break;
-            }
-          }
-        }
-
-        if (!started) {
-          throw lastErr || new Error('Camera unavailable');
-        }
-
-        // Refresh camera list once permission is granted so Switch Camera appears on multi-cam devices
-        Html5Qrcode.getCameras()
-          .then((list) => {
-            if (list && list.length) {
-              camerasRef.current = list;
-              setCameras(list);
-            }
-          })
-          .catch(() => {});
-
+      let stream = null;
+      let lastErr = null;
+      for (const constraints of constraintList) {
+        if (requestIdRef.current !== myReqId) return;
         try {
-          const caps = html5QrCode.getRunningTrackCameraCapabilities?.();
-          if (caps?.torchFeature?.()?.isSupported?.()) {
+          stream = await navigator.mediaDevices.getUserMedia(constraints);
+          break;
+        } catch (err) {
+          lastErr = err;
+          const errStr = String(err?.name || err?.message || err || '');
+          if (errStr.includes('NotAllowed') || errStr.includes('Permission')) {
+            break;
+          }
+        }
+      }
+
+      if (requestIdRef.current !== myReqId) {
+        stream?.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+
+      if (!stream) {
+        const rawMsg = String(lastErr?.name ? `${lastErr.name}: ${lastErr.message || ''}` : lastErr || 'Camera unavailable');
+        setCameraErrorDetail(rawMsg.trim());
+        if (/NotAllowed|Permission/i.test(rawMsg)) {
+          setCameraError(
+            'Camera permission was denied. Allow camera access in your browser site settings, or tap Take Barcode Photo below.'
+          );
+        } else if (/NotFound|Requested device not found/i.test(rawMsg)) {
+          setCameraError(
+            'No live camera found here. Tap Take Barcode Photo / Upload Photo below, or use Manual / Search.'
+          );
+        } else {
+          setCameraError(
+            'Could not open live camera in this browser. Tap Retry Camera, or use Take Barcode Photo below.'
+          );
+        }
+        setStatusText('Use photo buttons or Manual / Search');
+        return;
+      }
+
+      streamRef.current = stream;
+      const video = videoRef.current;
+      if (!video) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+
+      video.muted = true;
+      video.playsInline = true;
+      video.setAttribute('playsinline', 'true');
+      video.setAttribute('webkit-playsinline', 'true');
+      video.srcObject = stream;
+
+      try {
+        await video.play();
+      } catch {
+        // Autoplay fallback handled by user retry if blocked
+      }
+
+      if (requestIdRef.current !== myReqId) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+
+      setCameraReady(true);
+      setStatusText(t('scanInstruction'));
+
+      // Inspect track capabilities (continuous focus + flashlight) & populate camera list without opening extra streams
+      const [track] = stream.getVideoTracks();
+      if (track) {
+        try {
+          const caps = track.getCapabilities?.() || {};
+          if (caps.torch) {
             setTorchSupported(true);
           }
+          if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+            track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+          }
         } catch {
-          setTorchSupported(false);
+          // Ignore unsupported capability queries
         }
-        setStatusText(t('scanInstruction'));
-      } catch (err) {
-        await stopCamera();
-        const msg = String(err?.message || err || '');
-        setCameraErrorDetail(msg);
-        if (msg.includes('NotAllowed') || msg.includes('Permission')) {
-          setCameraError(
-            'Camera permission was denied. Allow camera access in your browser settings, or upload a barcode photo below.'
-          );
-        } else if (msg.includes('NotFound') || msg.includes('Requested device not found')) {
-          setCameraError(
-            'No camera detected on this device. Upload a barcode photo below or switch to Manual / Search.'
-          );
-        } else {
-          setCameraError(
-            'Could not open live camera in this browser. Tap Retry Camera, or upload a barcode photo below.'
-          );
-        }
-        setStatusText('Ready for photo upload or manual entry');
-      } finally {
-        startingRef.current = false;
       }
+
+      navigator.mediaDevices
+        .enumerateDevices?.()
+        .then((devices) => {
+          if (requestIdRef.current !== myReqId) return;
+          const vids = devices.filter((d) => d.kind === 'videoinput');
+          camerasRef.current = vids;
+          setCameras(vids);
+        })
+        .catch(() => {});
+
+      if (!workCanvasRef.current) {
+        workCanvasRef.current = document.createElement('canvas');
+      }
+
+      let tick = 0;
+      const scanLoop = async () => {
+        if (requestIdRef.current !== myReqId || detectedRef.current) return;
+        try {
+          const code = await decodeVideoFrame(video, workCanvasRef.current, tick);
+          tick += 1;
+          if (code && !detectedRef.current && requestIdRef.current === myReqId) {
+            detectedRef.current = true;
+            setStatusText(`Barcode detected (${code}). Loading analysis...`);
+            if (navigator.vibrate) navigator.vibrate(60);
+            stopCamera();
+            navigate(`/product/${encodeURIComponent(code)}?method=camera`);
+            return;
+          }
+        } catch {
+          // Ignore transient frame decode miss
+        }
+        if (requestIdRef.current === myReqId && !detectedRef.current) {
+          scanTimerRef.current = setTimeout(scanLoop, 110);
+        }
+      };
+
+      scanTimerRef.current = setTimeout(scanLoop, 180);
     },
     [navigate, stopCamera, t]
   );
@@ -185,7 +243,7 @@ export default function Scan() {
     if (activeTab === 'camera') {
       const timer = setTimeout(() => {
         startCamera(cameraIdx);
-      }, 150);
+      }, 80);
       return () => {
         clearTimeout(timer);
         stopCamera();
@@ -196,11 +254,11 @@ export default function Scan() {
   }, [activeTab, cameraIdx, startCamera, stopCamera]);
 
   const toggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks?.()[0];
+    if (!track) return;
     try {
       const next = !torchOn;
-      await scannerRef.current?.applyVideoConstraints?.({
-        advanced: [{ torch: next }],
-      });
+      await track.applyConstraints({ advanced: [{ torch: next }] });
       setTorchOn(next);
     } catch {
       setTorchSupported(false);
@@ -219,9 +277,8 @@ export default function Scan() {
 
     setUploadError(null);
     setUploading(true);
-    setStatusText('Reading barcode from uploaded photo...');
-
-    await stopCamera();
+    setStatusText('Reading barcode from photo...');
+    stopCamera();
 
     try {
       const decodedText = await decodeBarcodeFromFile(file, 'file-scanner-temp', (msg) =>
@@ -233,9 +290,9 @@ export default function Scan() {
         return;
       }
       setUploadError(
-        'Could not detect a clear barcode in that photo. Try a sharper, closer shot of the barcode stripes & digits, or enter the digits in Manual / Search.'
+        'Could not detect a barcode in that photo. Take a closer, sharp photo of the bars & numbers, or enter the digits in Manual / Search.'
       );
-      setStatusText('Upload another photo or use Manual / Search');
+      setStatusText('Try another photo or use Manual / Search');
     } catch {
       setUploadError(
         'Could not read that image file. Try a clear JPEG or PNG photo, or enter the barcode digits manually.'
@@ -259,7 +316,7 @@ export default function Scan() {
 
   return (
     <div className="px-4 pt-4 pb-28 lg:py-8 flex flex-col items-center">
-      {/* Off-screen high-width container so html5-qrcode preserves full barcode sharpness */}
+      {/* Off-screen fallback container */}
       <div
         id="file-scanner-temp"
         aria-hidden="true"
@@ -316,9 +373,22 @@ export default function Scan() {
         {activeTab === 'camera' && (
           <div className="space-y-3.5">
             <div className="relative w-full h-56 sm:h-68 bg-black rounded-2xl border-2 border-[#34D399]/40 overflow-hidden flex items-center justify-center">
-              <div id="qr-reader" className="w-full h-full" />
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover"
+              />
 
-              {!cameraError && !reducedMotion && (
+              {!cameraReady && !cameraError && (
+                <div className="absolute inset-0 bg-[#0B1613]/80 flex flex-col items-center justify-center gap-2 text-xs text-[#B7C7C0]">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#34D399]" />
+                  <span>Starting camera...</span>
+                </div>
+              )}
+
+              {cameraReady && !cameraError && !reducedMotion && (
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 h-28 border-2 border-[#34D399]/70 rounded-xl"
@@ -386,15 +456,28 @@ export default function Scan() {
               </div>
             )}
 
-            {/* Always visible Upload & Label OCR buttons */}
-            <div className="pt-2.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2.5">
-              <label className="min-h-[44px] cursor-pointer inline-flex items-center gap-2 text-xs font-bold text-[#0B1613] bg-[#34D399] hover:bg-emerald-400 px-4 py-2.5 rounded-xl transition">
+            {/* Native Phone Camera capture + Gallery Photo Upload */}
+            <div className="pt-2.5 border-t border-white/10 flex flex-wrap items-center gap-2.5">
+              <label className="flex-1 min-w-[140px] min-h-[44px] cursor-pointer inline-flex items-center justify-center gap-2 text-xs font-bold text-[#0B1613] bg-[#34D399] hover:bg-emerald-400 px-3.5 py-2.5 rounded-xl transition">
                 {uploading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
-                  <Upload className="w-4 h-4" />
+                  <Camera className="w-4 h-4" />
                 )}
-                <span>{uploading ? 'Decoding Photo...' : 'Upload Barcode Photo'}</span>
+                <span>{uploading ? 'Decoding...' : 'Take Photo'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  disabled={uploading}
+                  onChange={handleImageUpload}
+                  className="hidden"
+                />
+              </label>
+
+              <label className="flex-1 min-w-[140px] min-h-[44px] cursor-pointer inline-flex items-center justify-center gap-2 text-xs font-bold text-white bg-white/10 hover:bg-white/15 border border-white/15 px-3.5 py-2.5 rounded-xl transition">
+                <Upload className="w-4 h-4" />
+                <span>Upload Photo</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -403,12 +486,12 @@ export default function Scan() {
                   className="hidden"
                 />
               </label>
+            </div>
 
-              <Link
-                to="/scan-label"
-                className="text-xs font-bold text-[#D4AF77] hover:underline py-2"
-              >
-                No barcode? Scan Label →
+            <div className="flex items-center justify-between text-xs pt-1">
+              <span className="text-[11px] text-[#B7C7C0]">Hold barcode 15–20 cm away in bright light</span>
+              <Link to="/scan-label" className="font-bold text-[#D4AF77] hover:underline shrink-0">
+                Scan Label →
               </Link>
             </div>
           </div>
