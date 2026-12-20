@@ -388,6 +388,50 @@ export default function ProductResult() {
       {/* Aahar Health Score Gauge */}
       <ScoreGauge healthScore={score} />
 
+      {/* Immediate Healthier Alternatives Preview (always visible without needing to switch tabs) */}
+      {alternatives.length > 0 && (
+        <section className="card-surface rounded-2xl p-5 space-y-3" aria-label="Healthier alternatives preview">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-extrabold flex items-center gap-2 text-[#064E3B] dark:text-[#34D399]">
+              <Sparkles className="w-4 h-4" /> Suggested Healthier Alternatives ({alternatives.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => setActiveTab('alternatives')}
+              className="text-xs font-bold text-[#064E3B] dark:text-[#34D399] hover:underline inline-flex items-center gap-1"
+            >
+              View full details <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {alternatives.slice(0, 3).map((alt) => (
+              <Link
+                key={alt.product_id}
+                to={alt.barcode ? `/product/${alt.barcode}` : `/product/id/${alt.product_id}`}
+                className="p-3.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-black/5 dark:border-white/10 hover:border-[#064E3B] dark:hover:border-[#34D399] transition space-y-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    {alt.is_homemade_alternative && (
+                      <span className="inline-block mb-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+                        Homemade / Clean
+                      </span>
+                    )}
+                    <p className="font-bold text-xs leading-snug line-clamp-2">{alt.name}</p>
+                  </div>
+                  <span className="text-sm font-extrabold text-[#064E3B] dark:text-[#34D399] shrink-0">
+                    {alt.health_score ? `${Math.round(alt.health_score)}/100` : 'N/A'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#3F4E48] dark:text-[#B7C7C0] line-clamp-2">
+                  {alt.why_better}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Score Breakdown & Warnings */}
       {(score?.breakdown?.length > 0 || score?.warnings?.length > 0) && (
         <div className="grid md:grid-cols-2 gap-4">

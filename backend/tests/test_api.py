@@ -96,6 +96,14 @@ def test_compare_and_recommendations(client):
     assert rec_res.status_code == 200
     assert rec_res.json()["count"] >= 1
 
+    # Subcategory dip/condiment recommendations (e.g. mayonnaise -> hung curd / salsa / hummus / chutney)
+    mayo_rec = client.post(
+        "/api/v1/recommendations",
+        json={"barcode": "8901058851755", "jurisdiction": "FSSAI", "limit": 4},
+    )
+    assert mayo_rec.status_code == 200
+    assert mayo_rec.json()["count"] >= 1
+
 
 def test_netra_ai_and_knowledge_center(client):
     kn = client.get("/api/v1/ingredients/knowledge?q=621")

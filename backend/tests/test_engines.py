@@ -12,6 +12,7 @@ from app.db.session import SessionLocal
 from app.services.ingredient_intelligence import analyze_ingredients
 from app.services.ocr_service import parse_label_text
 from app.services.quantity_engine import compute_quantity_guidance
+from app.services.recommendation_engine import recommend_alternatives
 from app.services.scoring_engine import compute_health_score
 
 
@@ -210,3 +211,39 @@ def test_all_seed_strings_fit_sqlalchemy_column_lengths():
             for j, st, ml, _ in d.get("regulatory", [])
         ],
     )
+
+
+def test_subcategory_recommendations_for_condiment_dip():
+    from app.models import Brand, NutritionFact, Product, ProductCategory
+
+    db = SessionLocal()
+    try:
+        cat = db.query(ProductCategory).filter_by(slug="packaged-foods").first()
+        brand = db.query(Brand).first()
+        mayo = Product(
+            barcode="9998887776661",
+            slug="test-veg-mayonnaise-dip",
+            name="Test Cheezy Jalapeno Veg Mayonnaise",
+            brand_id=brand.id if brand else None,
+            category_id=cat.id,
+            ingredients_raw="Water, Refined Soybean Oil, Sugar, Flavour Enhancer (627, 631), Preservative (202)",
+            additives_tags_json=["E627", "E631", "E202"],
+            nova_group=4,
+            nutrition=NutritionFact(
+                energy_kcal=250.0,
+                total_sugar_g=4.0,
+                saturated_fat_g=4.0,
+                sodium_mg=650.0,
+            ),
+        )
+        db.add(mayo)
+        db.flush()
+        recs = recommend_alternatives(db, source_product=mayo, limit=4)
+        db.rollback()
+    finally:
+        db.close()
+
+    assert len(recs) >= 3
+    names = " ".join(r["name"].lower() for r in recs)
+    assert any(k in names for k in ["curd", "salsa", "hummus", "chutney"])
+    assert "noodles" not in names

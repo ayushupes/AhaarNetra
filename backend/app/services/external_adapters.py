@@ -131,7 +131,7 @@ class OpenFactsAdapter(SourceAdapter):
                     "name": sanitize_untrusted_text(
                         p.get("product_name") or p.get("product_name_en") or f"Product {barcode}", 240
                     ),
-                    "brand_name": sanitize_untrusted_text((p.get("brands") or "").split(",")[0], 140) or "Unknown Brand",
+                    "brand_name": sanitize_untrusted_text((p.get("brands") or "").split(",")[0], 140) or "Brand unverified on Open Food Facts",
                     "category_slug": cat_slug,
                     "country_market": sanitize_untrusted_text(p.get("countries") or "International", 60),
                     "image_url": p.get("image_front_url") or p.get("image_url"),
