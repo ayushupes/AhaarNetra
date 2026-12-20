@@ -10,6 +10,7 @@ class ChatRequest(BaseModel):
     product_id: int | None = None
     language: Literal["en", "hi", "hinglish"] = "en"
     jurisdiction: str = "FSSAI"
+    user_goal: str | None = None
     include_scan_history: bool = False
     image_context_text: str | None = Field(default=None, max_length=3000)
 
@@ -29,6 +30,7 @@ class ChatResponse(BaseModel):
     scientific_detail: str | None = None
     uncertainty_note: str | None = None
     citations: list[CitationOut] = Field(default_factory=list)
+    follow_ups: list[str] = Field(default_factory=list)
     agents_used: list[str] = Field(default_factory=list)
     provider_used: str
     tokens_used: int = 0

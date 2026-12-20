@@ -52,23 +52,49 @@ export function BrandWordmark() {
     <div className="flex items-center gap-2.5 sm:gap-3">
       <AaharNetraLogo className="w-11 h-11 shrink-0" />
       <div className="flex flex-col justify-center leading-none">
-        <div className="font-display font-bold uppercase text-[24px] sm:text-[26px] tracking-wide leading-[0.9]">
+        <div className="font-display font-bold uppercase text-[23px] sm:text-[26px] tracking-wide leading-[0.88] whitespace-nowrap">
           <span className="text-[#F3F3F5]">AAHAR</span>{' '}
           <span className="text-[#E11D2E]">NETRA</span>
         </div>
-        <div className="flex items-center gap-1.5 mt-1 text-[10px] sm:text-[11px] font-bold tracking-wider uppercase leading-none">
-          <span className="text-[#8E909B]" aria-hidden="true">×</span>
+        <div className="flex items-center gap-1.5 mt-1 text-[10px] sm:text-[11px] font-bold tracking-wider uppercase leading-none whitespace-nowrap">
+          <span className="text-[#8E909B]">POWERED BY</span>
           <img
             src="/trinetra-tandav-logo.jpg"
             alt=""
-            className="w-5 h-5 rounded-full object-cover border border-[#C9CCD3]/60 ring-1 ring-[#E11D2E]/80 shrink-0"
+            className="w-4 h-4 sm:w-[18px] sm:h-[18px] rounded-full object-cover ring-1 ring-[#E11D2E] shrink-0"
           />
           <span>
             <span className="text-[#C9CCD3]">TRINETRA_</span>
-            <span className="text-[#FF5A64]">TANDAV</span>
+            <span className="text-[#E11D2E]">TANDAV</span>
           </span>
         </div>
       </div>
     </div>
+  );
+}
+
+export function PoweredByBadge({ className = '' }) {
+  return (
+    <a
+      href="https://www.instagram.com/trinetra_tandav/"
+      target="_blank"
+      rel="noreferrer"
+      className={`inline-flex items-center gap-3 px-4 sm:px-5 py-2 rounded-full bg-[#17171C] border border-[#2C2C34] hover:border-[#E11D2E] transition-colors ${className}`}
+    >
+      <img
+        src="/trinetra-tandav-logo.jpg"
+        alt="Trinetra_Tandav"
+        className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover ring-2 ring-[#E11D2E] shrink-0"
+      />
+      <div className="flex flex-col items-start leading-none">
+        <span className="text-[11px] sm:text-[12px] font-bold uppercase tracking-widest text-[#8E909B]">
+          POWERED BY
+        </span>
+        <span className="font-display italic font-bold uppercase text-[22px] sm:text-[24px] tracking-wide leading-none mt-0.5">
+          <span className="text-[#C9CCD3]">TRINETRA_</span>
+          <span className="text-[#E11D2E]">TANDAV</span>
+        </span>
+      </div>
+    </a>
   );
 }

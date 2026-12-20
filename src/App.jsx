@@ -2,7 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
 import { AppShell } from './components/AppShell';
-import { AaharNetraLogo } from './components/AaharNetraLogo';
+import { AaharNetraLogo, PoweredByBadge } from './components/AaharNetraLogo';
 
 const Home = lazy(() => import('./pages/Home'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -29,11 +29,13 @@ const TermsDisclaimers = lazy(() => import('./pages/Legal').then((m) => ({ defau
 
 function RouteFallback() {
   return (
-    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3">
-      <AaharNetraLogo className="w-12 h-12 animate-pulse" />
-      <p className="text-xs font-semibold text-[#3F4E48] dark:text-[#B7C7C0]">
-        Loading Aahar_Netra...
+    <div className="min-h-[65vh] flex flex-col items-center justify-center gap-4 px-4">
+      <AaharNetraLogo className="w-16 h-16 animate-pulse" />
+      <p className="font-display uppercase tracking-wide text-2xl text-[#F3F3F5]">
+        AAHAR <span className="text-[#E11D2E]">NETRA</span>
       </p>
+      <PoweredByBadge />
+      <p className="text-[14px] text-[#E8B04B]">ॐ नमः शिवाय</p>
     </div>
   );
 }

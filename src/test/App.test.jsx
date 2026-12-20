@@ -19,6 +19,8 @@ describe('Aahar_Netra UI & Accessibility Components', () => {
     );
     expect(await screen.findByText(/KNOW WHAT'S IN/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Scan a food pack/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/POWERED BY/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/IN COLLAB WITH/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/ॐ नमः शिवाय/)).toBeInTheDocument();
     expect(screen.getByText(/हर हर महादेव/)).toBeInTheDocument();
     expect(screen.getAllByText(/@trinetra_tandav/i).length).toBeGreaterThan(0);

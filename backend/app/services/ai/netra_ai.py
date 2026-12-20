@@ -38,6 +38,21 @@ async def handle_netra_chat(
         db.add(session)
         db.flush()
 
+    # Load prior conversation turns for multi-turn memory before inserting current turn
+    prior_msgs = (
+        db.query(ChatMessage)
+        .filter(ChatMessage.session_id == session.id)
+        .order_by(ChatMessage.id.desc())
+        .limit(8)
+        .all()
+    )
+    conversation_history = [
+        {"role": m.role, "content": m.content} for m in reversed(prior_msgs)
+    ]
+
+    if not product and session.product_id:
+        product = db.query(Product).filter(Product.id == session.product_id).first()
+
     db.add(
         ChatMessage(
             session_id=session.id,
@@ -66,16 +81,19 @@ async def handle_netra_chat(
         if user and user.preferences and user.preferences.health_consent_given
         else None
     )
+    effective_goal = req.user_goal or (user.preferences.weight_goal if user and user.preferences else None)
 
     result = await orchestrator.run(
         db,
         query=req.message,
         language=req.language,
         jurisdiction=req.jurisdiction,
+        user_goal=effective_goal,
         product=product,
         user_pref=user_pref,
         image_context_text=req.image_context_text,
         recent_scans=recent_scan_names,
+        conversation_history=conversation_history,
     )
 
     assistant_msg = ChatMessage(
@@ -100,6 +118,7 @@ async def handle_netra_chat(
         scientific_detail=result["scientific_detail"],
         uncertainty_note=result["uncertainty_note"],
         citations=result["citations"],
+        follow_ups=result.get("follow_ups", []),
         agents_used=result["agents_used"],
         provider_used=result["provider_used"],
         tokens_used=result["tokens_used"],

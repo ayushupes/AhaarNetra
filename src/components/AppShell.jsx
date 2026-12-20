@@ -13,7 +13,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { BrandWordmark } from './AaharNetraLogo';
+import { BrandWordmark, PoweredByBadge } from './AaharNetraLogo';
 
 function getInitials(fullName) {
   if (!fullName) return '';
@@ -157,34 +157,30 @@ export function AppShell({ children }) {
       </main>
 
       {/* Tandav Footer */}
-      <footer className="max-w-[1240px] w-full mx-auto px-4 sm:px-6 pt-6 pb-8 text-[15px] text-[#B4B6C0] mb-20 lg:mb-0">
+      <footer className="max-w-[1240px] w-full mx-auto px-4 sm:px-6 pt-6 pb-8 text-[15px] text-[#B4B6C0] mb-20 lg:mb-0 space-y-5">
         {/* Red fading divider + small silver dumbbell */}
-        <div className="flex items-center gap-4 mb-6" aria-hidden="true">
+        <div className="flex items-center gap-4" aria-hidden="true">
           <div className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[#E11D2E]" />
           <Dumbbell className="w-5 h-5 text-[#C9CCD3] shrink-0" />
           <div className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#E11D2E]" />
         </div>
 
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-          <div className="space-y-1">
-            <p className="text-[#CFD0D7] font-medium">
-              आहार नेत्र — {t('tagline')}
-            </p>
-            <p className="text-[13px] text-[#8E909B]">{t('disclaimer')}</p>
-          </div>
+        {/* Centered Powered By Trinetra_Tandav Pill + Gold Mantra */}
+        <div className="flex flex-col items-center text-center gap-3">
+          <PoweredByBadge />
+          <p className="text-[16px] font-semibold text-[#CFD0D7]">
+            आहार नेत्र · <span className="text-[#E8B04B]">हर हर महादेव</span>
+          </p>
+        </div>
 
-          <div className="flex flex-col sm:items-end gap-2">
-            <p className="font-semibold text-[#CFD0D7]">
-              Aahar Netra × Trinetra_Tandav ·{' '}
-              <span className="text-[#E8B04B]">हर हर महादेव</span>
-            </p>
-            <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 text-[14px] font-semibold">
-              <Link to="/about" className="hover:text-[#F3F3F5] py-1">About</Link>
-              <Link to="/knowledge" className="hover:text-[#F3F3F5] py-1">Ingredients</Link>
-              <Link to="/netra-ai" className="hover:text-[#F3F3F5] py-1">Netra AI</Link>
-              <Link to="/privacy" className="hover:text-[#F3F3F5] py-1">Privacy</Link>
-              <Link to="/terms" className="hover:text-[#F3F3F5] py-1">Terms</Link>
-            </div>
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-[#2C2C34]/70 text-center sm:text-left">
+          <p className="text-[13px] text-[#8E909B]">{t('disclaimer')}</p>
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 text-[14px] font-semibold">
+            <Link to="/about" className="hover:text-[#F3F3F5] py-1">About</Link>
+            <Link to="/knowledge" className="hover:text-[#F3F3F5] py-1">Ingredients</Link>
+            <Link to="/netra-ai" className="hover:text-[#F3F3F5] py-1">Netra AI</Link>
+            <Link to="/privacy" className="hover:text-[#F3F3F5] py-1">Privacy</Link>
+            <Link to="/terms" className="hover:text-[#F3F3F5] py-1">Terms</Link>
           </div>
         </div>
       </footer>

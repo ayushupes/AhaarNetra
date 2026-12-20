@@ -141,6 +141,24 @@ def test_netra_ai_and_knowledge_center(client):
     assert "Ayush Bajpai" in dev_answer
     assert "https://www.instagram.com/trinetra_tandav/" in dev_answer
 
+    # Conversational greeting & follow-up continuity
+    greet_res = client.post(
+        "/api/v1/chat",
+        json={"message": "Hello!", "language": "en", "jurisdiction": "FSSAI", "user_goal": "build_muscle"},
+    )
+    assert greet_res.status_code == 200
+    greet_body = greet_res.json()
+    assert "Netra AI" in greet_body["answer"]
+    assert len(greet_body.get("follow_ups", [])) >= 1
+    sid = greet_body["session_id"]
+
+    followup_res = client.post(
+        "/api/v1/chat",
+        json={"message": "Best high-protein food for muscle building?", "session_id": sid, "language": "en"},
+    )
+    assert followup_res.status_code == 200
+    assert "protein" in followup_res.json()["answer"].lower()
+
 
 def test_auth_consent_personalization_export_delete_and_admin_rbac(client):
     # Register new user

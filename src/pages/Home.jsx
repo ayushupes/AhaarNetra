@@ -498,8 +498,11 @@ export default function Home() {
                 />
               </div>
               <div className="lg:hidden">
-                <p className="text-[12px] font-bold tracking-wider uppercase text-[#B4B6C0]">
-                  {t('collabEyebrow')}
+                <p className="text-[12px] sm:text-[13px] font-bold tracking-wider uppercase text-[#E11D2E]">
+                  {t('inCollabLabel')}
+                </p>
+                <p className="text-[13px] font-bold tracking-wider uppercase text-[#C9CCD3]">
+                  TRINETRA_TANDAV by Ayush Bajpai
                 </p>
                 <h2 className="font-display font-bold uppercase text-[32px] leading-[0.94] mt-0.5">
                   <span className="text-[#F3F3F5]">{t('collabTitleLead')} </span>
@@ -511,8 +514,11 @@ export default function Home() {
             {/* Desktop Text & Shared Action Rows */}
             <div className="flex-1 space-y-4">
               <div className="hidden lg:block">
-                <p className="text-[12px] font-bold tracking-wider uppercase text-[#B4B6C0]">
-                  {t('collabEyebrow')}
+                <p className="text-[13px] font-bold tracking-wider uppercase text-[#E11D2E]">
+                  {t('inCollabLabel')}
+                </p>
+                <p className="text-[14px] font-bold tracking-wider uppercase text-[#C9CCD3] mt-0.5">
+                  TRINETRA_TANDAV by Ayush Bajpai
                 </p>
                 <h2 className="font-display font-bold uppercase text-[40px] leading-[0.92] mt-1">
                   <span className="text-[#F3F3F5]">{t('collabTitleLead')}</span>
