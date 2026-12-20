@@ -6,6 +6,7 @@ import { AppProvider } from '../context/AppContext';
 import { AppRoutes } from '../App';
 import { RiskBadge } from '../components/RiskBadge';
 import { ScoreGauge } from '../components/ScoreGauge';
+import { extractValidBarcodeFromText, isValidGs1Barcode } from '../utils/barcodeDecoder';
 
 describe('Aahar_Netra UI & Accessibility Components', () => {
   it('renders Landing page with Trinetra Tandav branding and Scan CTA', async () => {
@@ -54,5 +55,13 @@ describe('Aahar_Netra UI & Accessibility Components', () => {
     );
     expect(screen.getByText('Low concern')).toBeInTheDocument();
     expect(screen.getByText('Insufficient data')).toBeInTheDocument();
+  });
+
+  it('validates GS1 check digits and extracts barcodes from OCR text fallback', () => {
+    expect(isValidGs1Barcode('8901058851755')).toBe(true);
+    expect(isValidGs1Barcode('8909106030176')).toBe(true);
+    expect(isValidGs1Barcode('8901058851750')).toBe(false);
+    expect(extractValidBarcodeFromText('MRP Rs. 20\n8 909106 030176\nNet Wt 85g')).toBe('8909106030176');
+    expect(extractValidBarcodeFromText('Batch 1234567890123')).toBe(null);
   });
 });

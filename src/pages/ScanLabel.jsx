@@ -40,8 +40,10 @@ export default function ScanLabel() {
 
   const handleImagePick = async (e) => {
     const picked = e.target.files?.[0];
+    e.target.value = '';
     if (!picked) return;
     setFile(picked);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(URL.createObjectURL(picked));
     setOcrStatus('running');
     setOcrMessage('Running label OCR extraction (client + server validation)...');
@@ -62,9 +64,7 @@ export default function ScanLabel() {
       fd.append('file', picked);
       if (clientText) fd.append('supplied_ocr_text', clientText);
 
-      const res = await api.post('/products/scan-label', fd, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
+      const res = await api.post('/products/scan-label', fd);
       const d = res.data;
       setExtractedRawText(d.extracted_text || clientText);
       setForm((prev) => ({
