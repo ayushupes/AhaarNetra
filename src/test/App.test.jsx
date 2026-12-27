@@ -9,7 +9,7 @@ import { ScoreGauge } from '../components/ScoreGauge';
 import { extractValidBarcodeFromText, getZxingReader, isValidGs1Barcode } from '../utils/barcodeDecoder';
 
 describe('Aahar_Netra UI & Accessibility Components', () => {
-  it('renders Tandav Home page with Shiva lockup, Scan CTA, goal tiles, and @trinetra_tandav', async () => {
+  it('renders personal food companion Home with Scan Food, Ask Ahaar, Today summary, and branding', async () => {
     render(
       <AppProvider>
         <MemoryRouter initialEntries={['/']}>
@@ -17,13 +17,13 @@ describe('Aahar_Netra UI & Accessibility Components', () => {
         </MemoryRouter>
       </AppProvider>
     );
-    expect(await screen.findByText(/KNOW WHAT'S IN/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Scan a food pack/i).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/What would you like to know\?/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Scan Food/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Ask Ahaar/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Today/i)).toBeInTheDocument();
     expect(screen.getAllByText(/POWERED BY/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/IN COLLAB WITH/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/ॐ नमः शिवाय/)).toBeInTheDocument();
     expect(screen.getByText(/हर हर महादेव/)).toBeInTheDocument();
-    expect(screen.getAllByText(/@trinetra_tandav/i).length).toBeGreaterThan(0);
   });
 
   it('switches language to Hindi and toggles Aa Bigger text in header', async () => {
@@ -34,7 +34,7 @@ describe('Aahar_Netra UI & Accessibility Components', () => {
         </MemoryRouter>
       </AppProvider>
     );
-    await screen.findByText(/KNOW WHAT'S IN/i);
+    await screen.findByText(/What would you like to know\?/i);
 
     const biggerBtn = screen.getByRole('button', { name: /Aa Bigger text/i });
     fireEvent.click(biggerBtn);
@@ -43,7 +43,19 @@ describe('Aahar_Netra UI & Accessibility Components', () => {
 
     const langBtn = screen.getByRole('button', { name: /Switch language between English and Hindi/i });
     fireEvent.click(langBtn);
-    expect(await screen.findByText(/जानें आपके खाने में/)).toBeInTheDocument();
+    expect(await screen.findByText(/आज आप क्या जानना चाहेंगे\?/)).toBeInTheDocument();
+  });
+
+  it('renders Health Help separately with emergency guidance and non-diagnostic wording', async () => {
+    render(
+      <AppProvider>
+        <MemoryRouter initialEntries={['/health-help']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProvider>
+    );
+    expect(await screen.findByText(/CARE & DOCTOR GUIDANCE/i)).toBeInTheDocument();
+    expect(screen.getByText(/Emergency \/ Urgent Red-Flag Signs/i)).toBeInTheDocument();
   });
 
   it('renders RiskBadge with text label and ScoreGauge handling insufficient data', () => {

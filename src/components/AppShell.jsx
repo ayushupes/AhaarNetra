@@ -1,12 +1,12 @@
 import React from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import {
-  Activity,
+  BarChart3,
   Dumbbell,
   GitCompare,
-  HelpCircle,
   Home,
   Languages,
+  Mic,
   ScanBarcode,
   ShieldAlert,
   User,
@@ -37,14 +37,14 @@ export function AppShell({ children }) {
 
   const desktopLinks = [
     { to: '/', label: t('navHome'), icon: Home, end: true },
+    { to: '/tracker', label: t('navProgress'), icon: BarChart3 },
     { to: '/scan', label: t('navScan'), icon: ScanBarcode },
+    { to: '/netra-ai', label: t('navNetraAI'), icon: Mic },
     {
       to: '/compare',
       label: `${t('navCompare')}${compareBasket.length ? ` (${compareBasket.length})` : ''}`,
       icon: GitCompare,
     },
-    { to: '/tracker', label: t('navTracker'), icon: Activity },
-    { to: '/awareness', label: t('navAwareness'), icon: HelpCircle },
   ];
 
   if (user && (user.role === 'admin' || user.role === 'moderator')) {
@@ -99,7 +99,7 @@ export function AppShell({ children }) {
             ))}
           </nav>
 
-          {/* Header Accessibility & Auth Controls */}
+          {/* Header Accessibility & You Controls */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -130,7 +130,7 @@ export function AppShell({ children }) {
             </button>
 
             <Link
-              to={user ? '/profile' : '/auth'}
+              to="/profile"
               className="hidden lg:inline-flex min-h-[48px] items-center gap-2 px-4 py-2 rounded-xl bg-[#17171C] border border-[#2C2C34] hover:border-[#E11D2E] text-[15px] font-bold text-[#F3F3F5] transition-colors duration-150"
             >
               {user && userInitials ? (
@@ -156,16 +156,14 @@ export function AppShell({ children }) {
         {children}
       </main>
 
-      {/* Tandav Footer */}
+      {/* Footer */}
       <footer className="max-w-[1240px] w-full mx-auto px-4 sm:px-6 pt-6 pb-8 text-[15px] text-[#B4B6C0] mb-20 lg:mb-0 space-y-5">
-        {/* Red fading divider + small silver dumbbell */}
         <div className="flex items-center gap-4" aria-hidden="true">
           <div className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[#E11D2E]" />
           <Dumbbell className="w-5 h-5 text-[#C9CCD3] shrink-0" />
           <div className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#E11D2E]" />
         </div>
 
-        {/* Centered Powered By Trinetra_Tandav Pill + Gold Mantra */}
         <div className="flex flex-col items-center text-center gap-3">
           <PoweredByBadge />
           <p className="text-[16px] font-semibold text-[#CFD0D7]">
@@ -178,14 +176,14 @@ export function AppShell({ children }) {
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 text-[14px] font-semibold">
             <Link to="/about" className="hover:text-[#F3F3F5] py-1">About</Link>
             <Link to="/knowledge" className="hover:text-[#F3F3F5] py-1">Ingredients</Link>
-            <Link to="/netra-ai" className="hover:text-[#F3F3F5] py-1">Netra AI</Link>
+            <Link to="/health-help" className="hover:text-[#F3F3F5] py-1">Health Help</Link>
             <Link to="/privacy" className="hover:text-[#F3F3F5] py-1">Privacy</Link>
             <Link to="/terms" className="hover:text-[#F3F3F5] py-1">Terms</Link>
           </div>
         </div>
       </footer>
 
-      {/* Mobile Bottom Tab Bar: Home | Compare | Raised Red Scan | My Day | Help */}
+      {/* Mobile Bottom Tab Bar: Home | Progress | Scan | Ahaar | You */}
       <nav
         aria-label="Mobile bottom navigation"
         className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#2C2C34] bg-[#131317] px-2 pt-1.5 pb-safe"
@@ -205,15 +203,15 @@ export function AppShell({ children }) {
           </NavLink>
 
           <NavLink
-            to="/compare"
+            to="/tracker"
             className={({ isActive }) =>
               `min-h-[52px] flex flex-col items-center justify-center gap-0.5 py-1 transition-colors ${
                 isActive ? 'text-[#FF5A64]' : 'text-[#B4B6C0]'
               }`
             }
           >
-            <GitCompare className="w-5 h-5" aria-hidden="true" />
-            <span>{t('navCompare')}</span>
+            <BarChart3 className="w-5 h-5" aria-hidden="true" />
+            <span>{t('navProgress')}</span>
           </NavLink>
 
           <NavLink
@@ -227,27 +225,27 @@ export function AppShell({ children }) {
           </NavLink>
 
           <NavLink
-            to="/tracker"
+            to="/netra-ai"
             className={({ isActive }) =>
               `min-h-[52px] flex flex-col items-center justify-center gap-0.5 py-1 transition-colors ${
                 isActive ? 'text-[#FF5A64]' : 'text-[#B4B6C0]'
               }`
             }
           >
-            <Activity className="w-5 h-5" aria-hidden="true" />
-            <span>{t('navTracker')}</span>
+            <Mic className="w-5 h-5" aria-hidden="true" />
+            <span>{t('navNetraAI')}</span>
           </NavLink>
 
           <NavLink
-            to="/awareness"
+            to="/profile"
             className={({ isActive }) =>
               `min-h-[52px] flex flex-col items-center justify-center gap-0.5 py-1 transition-colors ${
                 isActive ? 'text-[#FF5A64]' : 'text-[#B4B6C0]'
               }`
             }
           >
-            <HelpCircle className="w-5 h-5" aria-hidden="true" />
-            <span>{t('navAwareness')}</span>
+            <User className="w-5 h-5" aria-hidden="true" />
+            <span>{t('navProfile')}</span>
           </NavLink>
         </div>
       </nav>

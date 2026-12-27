@@ -4,33 +4,27 @@ import { AlertCircle, AlertTriangle, Ban, CheckCircle2, HelpCircle } from 'lucid
 const RISK_STYLES = {
   'Low concern': {
     icon: CheckCircle2,
-    classes:
-      'bg-emerald-50 text-emerald-900 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-700',
+    classes: 'bg-emerald-950/50 text-[#2FBF71] border-[#2FBF71]/50',
   },
   'Moderate concern': {
     icon: AlertCircle,
-    classes:
-      'bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700',
+    classes: 'bg-amber-950/50 text-[#F2B33D] border-[#F2B33D]/50',
   },
   'High concern': {
     icon: AlertTriangle,
-    classes:
-      'bg-red-50 text-red-900 border-red-300 dark:bg-red-950/60 dark:text-red-200 dark:border-red-700',
+    classes: 'bg-[#2A1216] text-[#FF5A64] border-[#F0444F]',
   },
   'Restricted or prohibited in the selected jurisdiction': {
     icon: Ban,
-    classes:
-      'bg-rose-100 text-rose-950 border-rose-400 dark:bg-rose-950/80 dark:text-rose-200 dark:border-rose-600',
+    classes: 'bg-[#2A1216] text-[#FF5A64] border-[#F0444F]',
   },
   'Insufficient evidence': {
     icon: HelpCircle,
-    classes:
-      'bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-800/70 dark:text-slate-200 dark:border-slate-600',
+    classes: 'bg-[#1F1F26] text-[#B4B6C0] border-[#2C2C34]',
   },
   'Unknown concentration or exposure': {
     icon: HelpCircle,
-    classes:
-      'bg-stone-100 text-stone-800 border-stone-300 dark:bg-stone-800/70 dark:text-stone-200 dark:border-stone-600',
+    classes: 'bg-[#1F1F26] text-[#B4B6C0] border-[#2C2C34]',
   },
 };
 
@@ -48,26 +42,21 @@ export function RiskBadge({ classification }) {
 }
 
 export function BandBadge({ band, score }) {
-  let classes =
-    'bg-stone-100 text-stone-800 border-stone-300 dark:bg-stone-800 dark:text-stone-200 dark:border-stone-600';
+  let classes = 'bg-[#1F1F26] text-[#CFD0D7] border-[#2C2C34]';
   let Icon = HelpCircle;
 
   if (score !== null && score !== undefined) {
     if (score >= 80) {
-      classes =
-        'bg-emerald-50 text-emerald-900 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700';
+      classes = 'bg-emerald-950/50 text-[#2FBF71] border-[#2FBF71]/50';
       Icon = CheckCircle2;
     } else if (score >= 60) {
-      classes =
-        'bg-teal-50 text-teal-900 border-teal-300 dark:bg-teal-950/70 dark:text-teal-200 dark:border-teal-700';
+      classes = 'bg-emerald-950/40 text-[#2FBF71] border-[#2FBF71]/40';
       Icon = CheckCircle2;
     } else if (score >= 40) {
-      classes =
-        'bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700';
+      classes = 'bg-amber-950/50 text-[#F2B33D] border-[#F2B33D]/50';
       Icon = AlertCircle;
     } else {
-      classes =
-        'bg-red-50 text-red-900 border-red-300 dark:bg-red-950/70 dark:text-red-200 dark:border-red-700';
+      classes = 'bg-[#2A1216] text-[#FF5A64] border-[#F0444F]';
       Icon = AlertTriangle;
     }
   }

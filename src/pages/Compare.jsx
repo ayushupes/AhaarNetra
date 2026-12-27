@@ -60,12 +60,12 @@ export default function Compare() {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#B88B4A] dark:text-[#D4AF77]">
-            <GitCompare className="w-4 h-4" /> Normalized Comparison
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#FF5A64]">
+            <GitCompare className="w-4 h-4" /> Side-by-Side Comparison
           </span>
-          <h1 className="text-2xl sm:text-3xl font-extrabold">Compare 2 to 4 Products</h1>
-          <p className="text-sm text-[#3F4E48] dark:text-[#B7C7C0]">
-            Food nutrients are normalized per 100 g / 100 ml so serving-size tricks never mislead you.
+          <h1 className="font-display font-bold uppercase text-3xl sm:text-4xl text-[#F3F3F5]">Compare 2 to 4 Foods</h1>
+          <p className="text-sm text-[#B4B6C0]">
+            Nutrients are normalized per 100 g / 100 ml so serving-size tricks never fool you.
           </p>
         </div>
 
@@ -77,7 +77,7 @@ export default function Compare() {
               addProductId(e.target.value);
               e.target.value = '';
             }}
-            className="px-3.5 py-2.5 rounded-xl card-surface text-xs font-semibold"
+            className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#17171C] border border-[#3A3A44] text-xs font-semibold text-[#F3F3F5]"
           >
             <option value="" disabled className="text-black bg-white">
               + Add verified product ({selectedIds.length}/4)

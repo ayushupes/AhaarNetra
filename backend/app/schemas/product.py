@@ -154,7 +154,10 @@ class QuantityCalculateRequest(BaseModel):
     product_id: int | None = None
     barcode: str | None = None
     amount: float = Field(gt=0, le=5000)
-    unit: str = Field(default="g", pattern="^(g|ml|tsp|serving)$")
+    unit: str = Field(
+        default="g",
+        pattern="^(g|ml|tsp|tbsp|serving|packet|piece|biscuit|slice|roti|katori|bowl|glass|cup|plate)$",
+    )
     nutrition: NutritionFactOut | None = None
     category_slug: str | None = None
     serving_size_g: float | None = None

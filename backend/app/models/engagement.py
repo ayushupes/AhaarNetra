@@ -89,6 +89,7 @@ class DailyIntakeLog(Base, TimestampMixin):
     )
     quantity_g_or_ml: Mapped[float] = mapped_column(Float, nullable=False)
     unit: Mapped[str] = mapped_column(String(16), default="g", nullable=False)
+    meal_type: Mapped[str] = mapped_column(String(24), default="snacks", nullable=False)
     calories: Mapped[float | None] = mapped_column(Float, nullable=True)
     sugar_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     sodium_mg: Mapped[float | None] = mapped_column(Float, nullable=True)

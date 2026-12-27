@@ -35,7 +35,21 @@ class IntakeLogInput(BaseModel):
     product_id: int
     quantity_g_or_ml: float = Field(gt=0, le=5000)
     unit: str = "g"
+    meal_type: str = Field(default="snacks", pattern="^(breakfast|lunch|snacks|dinner)$")
     logged_date: date | None = None
+
+
+class IntakeLogUpdateInput(BaseModel):
+    quantity_g_or_ml: float | None = Field(default=None, gt=0, le=5000)
+    unit: str | None = None
+    meal_type: str | None = Field(default=None, pattern="^(breakfast|lunch|snacks|dinner)$")
+
+
+class AnalyticsEventInput(BaseModel):
+    event: str = Field(min_length=2, max_length=64)
+    props: dict = Field(default_factory=dict)
+    utm_source: str | None = Field(default=None, max_length=64)
+    utm_campaign: str | None = Field(default=None, max_length=64)
 
 
 class ShoppingItemInput(BaseModel):
@@ -219,6 +233,7 @@ def get_intake_logs(
                 "product_name": p.name if p else "Product",
                 "quantity": l.quantity_g_or_ml,
                 "unit": l.unit,
+                "meal_type": getattr(l, "meal_type", "snacks") or "snacks",
                 "calories": l.calories,
                 "sugar_g": l.sugar_g,
                 "sodium_mg": l.sodium_mg,
@@ -257,11 +272,28 @@ def add_intake_log(
     if not prod.category.is_consumable:
         raise HTTPException(status_code=400, detail="Non-food products cannot be logged in the nutrition tracker.")
 
+    unit_grams = {
+        "g": 1.0,
+        "ml": 1.0,
+        "tsp": 5.0,
+        "tbsp": 15.0,
+        "piece": 25.0,
+        "biscuit": 10.0,
+        "slice": 30.0,
+        "roti": 40.0,
+        "katori": 150.0,
+        "bowl": 250.0,
+        "glass": 250.0,
+        "cup": 240.0,
+        "plate": 350.0,
+    }
     grams = payload.quantity_g_or_ml
-    if payload.unit == "tsp":
-        grams *= 5.0
-    elif payload.unit == "serving":
+    if payload.unit == "serving":
         grams *= (prod.serving_size_g or 30.0)
+    elif payload.unit == "packet":
+        grams *= (prod.package_quantity_g or prod.serving_size_g or 50.0)
+    elif payload.unit in unit_grams:
+        grams *= unit_grams[payload.unit]
     factor = grams / 100.0
     n = prod.nutrition
     sugar_100 = (n.added_sugar_g if n and n.added_sugar_g is not None else (n.total_sugar_g if n else None))
@@ -271,6 +303,7 @@ def add_intake_log(
         product_id=prod.id,
         quantity_g_or_ml=round(grams, 2),
         unit=payload.unit,
+        meal_type=payload.meal_type,
         calories=round(n.energy_kcal * factor, 1) if n and n.energy_kcal is not None else None,
         sugar_g=round(sugar_100 * factor, 1) if sugar_100 is not None else None,
         sodium_mg=round(n.sodium_mg * factor, 1) if n and n.sodium_mg is not None else None,
@@ -280,7 +313,44 @@ def add_intake_log(
     )
     db.add(log)
     db.commit()
-    return {"id": log.id, "logged_date": log.logged_date.isoformat()}
+    return {"id": log.id, "logged_date": log.logged_date.isoformat(), "meal_type": log.meal_type}
+
+
+@router.patch("/intake/{log_id}")
+def update_intake_log(
+    log_id: int,
+    payload: IntakeLogUpdateInput,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    log = db.query(DailyIntakeLog).filter_by(id=log_id, user_id=current_user.id).first()
+    if not log:
+        raise HTTPException(status_code=404, detail="Intake log not found.")
+    if payload.meal_type:
+        log.meal_type = payload.meal_type
+    if payload.quantity_g_or_ml is not None:
+        prod = db.query(Product).filter(Product.id == log.product_id).first()
+        n = prod.nutrition if prod else None
+        grams = payload.quantity_g_or_ml
+        log.quantity_g_or_ml = round(grams, 2)
+        if payload.unit:
+            log.unit = payload.unit
+        if n:
+            factor = grams / 100.0
+            sugar_100 = n.added_sugar_g if n.added_sugar_g is not None else n.total_sugar_g
+            log.calories = round(n.energy_kcal * factor, 1) if n.energy_kcal is not None else None
+            log.sugar_g = round(sugar_100 * factor, 1) if sugar_100 is not None else None
+            log.sodium_mg = round(n.sodium_mg * factor, 1) if n.sodium_mg is not None else None
+            log.protein_g = round(n.protein_g * factor, 1) if n.protein_g is not None else None
+            log.saturated_fat_g = round(n.saturated_fat_g * factor, 1) if n.saturated_fat_g is not None else None
+    db.commit()
+    return {"status": "updated", "id": log.id}
+
+
+@router.post("/analytics/event")
+def record_analytics_event(payload: AnalyticsEventInput):
+    # Accept sanitized anonymous funnel events without storing personal health data
+    return {"recorded": True, "event": sanitize_untrusted_text(payload.event, 64)}
 
 
 @router.delete("/intake/{log_id}")

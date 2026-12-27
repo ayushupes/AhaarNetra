@@ -1,23 +1,28 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
   Bookmark,
-  Calculator,
   Camera,
+  Check,
   CheckCircle2,
+  ChefHat,
+  ChevronDown,
   ChevronLeft,
+  Clock,
   ExternalLink,
   GitCompare,
   Heart,
   Info,
   MessageSquare,
+  Minus,
   Plus,
   Share2,
   ShieldAlert,
   Sparkles,
-  Utensils,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { api, cacheProductOffline, getOfflineCachedProduct, recordGuestScan } from '../services/api';
 import { useApp } from '../context/AppContext';
@@ -25,33 +30,78 @@ import { formatDateLocale, formatNumberLocale } from '../translations/translatio
 import { ScoreGauge } from '../components/ScoreGauge';
 import { BandBadge, RiskBadge } from '../components/RiskBadge';
 import { ShareCardModal } from '../components/ShareCardModal';
+import { addGuestFoodLog, MEAL_SLOTS } from '../utils/intakeStorage';
+import { playFeedbackSound, speakShort, stopSpeaking, triggerHaptic } from '../utils/feedback';
+import { trackEvent } from '../utils/analytics';
+
+const HUMAN_UNITS = [
+  { value: 'serving', label: 'serving', defaultGrams: 30 },
+  { value: 'packet', label: 'packet', defaultGrams: 60 },
+  { value: 'piece', label: 'piece', defaultGrams: 25 },
+  { value: 'biscuit', label: 'biscuit', defaultGrams: 10 },
+  { value: 'slice', label: 'slice', defaultGrams: 30 },
+  { value: 'roti', label: 'roti', defaultGrams: 40 },
+  { value: 'katori', label: 'katori', defaultGrams: 150 },
+  { value: 'bowl', label: 'bowl', defaultGrams: 250 },
+  { value: 'glass', label: 'glass', defaultGrams: 250 },
+  { value: 'cup', label: 'cup', defaultGrams: 240 },
+  { value: 'tbsp', label: 'tbsp', defaultGrams: 15 },
+  { value: 'tsp', label: 'tsp', defaultGrams: 5 },
+  { value: 'plate', label: 'plate', defaultGrams: 350 },
+  { value: 'g', label: 'g', defaultGrams: 1 },
+  { value: 'ml', label: 'ml', defaultGrams: 1 },
+];
+
+function unitToGrams(unit, amount, product) {
+  const amt = Math.max(0.25, Number(amount) || 1);
+  if (unit === 'serving') return amt * (product?.serving_size_g || 30);
+  if (unit === 'packet') return amt * (product?.package_quantity_g || Math.max(product?.serving_size_g || 30, 50));
+  const found = HUMAN_UNITS.find((u) => u.value === unit);
+  return amt * (found ? found.defaultGrams : 30);
+}
 
 export default function ProductResult() {
   const { barcode, id } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { user, jurisdiction, lang, t, toggleCompareProduct, compareBasket } = useApp();
+  const { user, jurisdiction, lang, t, toggleCompareProduct, compareBasket, bumpIntakeVersion } = useApp();
 
   const [analysis, setAnalysis] = useState(null);
   const [alternatives, setAlternatives] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorInfo, setErrorInfo] = useState(null);
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState('alternatives'); // 'alternatives' | 'nutrition' | 'ingredients' | 'details' | 'community'
   const [isFavorite, setIsFavorite] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [expandedIng, setExpandedIng] = useState(null);
+  const [speakingId, setSpeakingId] = useState(null);
 
-  // Interactive Quantity Calculator state
-  const [qtyAmount, setQtyAmount] = useState('30');
-  const [qtyUnit, setQtyUnit] = useState('g');
+  // Consumed Quantity State (defaults to 1 serving, never 100g)
+  const [qtyAmount, setQtyAmount] = useState(1);
+  const [qtyUnit, setQtyUnit] = useState('serving');
+  const [customInputOpen, setCustomInputOpen] = useState(false);
+  const [quantityConfirmed, setQuantityConfirmed] = useState(false);
   const [qtyResult, setQtyResult] = useState(null);
+
+  // Add to My Day state
+  const [mealType, setMealType] = useState(() => {
+    const h = new Date().getHours();
+    if (h < 11) return 'breakfast';
+    if (h < 16) return 'lunch';
+    if (h < 19) return 'snacks';
+    return 'dinner';
+  });
   const [intakeSavedMsg, setIntakeSavedMsg] = useState('');
 
-  // Community review & correction report state
+  // Community review & correction state
   const [reviewForm, setReviewForm] = useState({ rating: 5, comment: '' });
   const [correctionText, setCorrectionText] = useState('');
   const [statusBanner, setStatusBanner] = useState('');
+
+  useEffect(() => {
+    return () => stopSpeaking();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -69,32 +119,39 @@ export default function ProductResult() {
 
         setAnalysis(res.data);
         setQtyResult(res.data.quantity_guidance);
-        if (res.data.product.serving_size_g) {
-          setQtyAmount(String(res.data.product.serving_size_g));
+        const prod = res.data.product;
+        const defaultUnit = prod?.category_slug === 'beverages' ? 'glass' : 'serving';
+        setQtyUnit(defaultUnit);
+        setQtyAmount(1);
+        setQuantityConfirmed(false);
+
+        trackEvent('result_viewed', { category: prod?.category_slug || 'unknown', method: scanMethod });
+        recordGuestScan(prod);
+        if (prod?.barcode) {
+          cacheProductOffline(prod.barcode, res.data);
         }
 
-        recordGuestScan(res.data.product);
-        if (res.data.product.barcode) {
-          cacheProductOffline(res.data.product.barcode, res.data);
-        }
-
-        // Load alternatives & reviews in background
+        // Recalculate for 1 default unit cleanly
         api
-          .post('/recommendations', {
-            product_id: res.data.product.id,
-            jurisdiction,
-            limit: 4,
+          .post('/quantity/calculate', {
+            product_id: prod.id,
+            amount: 1,
+            unit: defaultUnit,
           })
+          .then((qr) => active && setQtyResult(qr.data))
+          .catch(() => {});
+
+        api
+          .post('/recommendations', { product_id: prod.id, jurisdiction, limit: 6 })
           .then((r) => active && setAlternatives(r.data.recommendations || []))
           .catch(() => {});
 
         api
-          .get(`/reviews/${res.data.product.id}`)
+          .get(`/reviews/${prod.id}`)
           .then((r) => active && setReviews(r.data || []))
           .catch(() => {});
       } catch (err) {
         if (!active) return;
-        // Offline cache fallback
         if (barcode && !navigator.onLine) {
           const cached = getOfflineCachedProduct(barcode);
           if (cached) {
@@ -110,14 +167,14 @@ export default function ProductResult() {
             kind: 'not_found',
             message:
               detail?.message ||
-              'Product was not found in local or external databases. Scan the label photo to extract ingredients.',
+              "We couldn't find this barcode yet. Snap a photo of the nutrition label so we can read it for you.",
           });
         } else if (err.response?.status === 400) {
-          setErrorInfo({ kind: 'invalid', message: detail || 'Invalid barcode format.' });
+          setErrorInfo({ kind: 'invalid', message: detail || 'That barcode looks incomplete. Check the digits and try again.' });
         } else {
           setErrorInfo({
             kind: 'network',
-            message: 'Network or server error while retrieving product details.',
+            message: 'Could not reach the server right now. Check your internet and tap Try again.',
           });
         }
       } finally {
@@ -130,10 +187,11 @@ export default function ProductResult() {
     };
   }, [barcode, id, jurisdiction, searchParams]);
 
-  const handleCalculateQty = async (nextAmt = qtyAmount, nextUnit = qtyUnit) => {
-    if (!analysis?.product) return;
+  const recalcQuantity = async (nextAmt, nextUnit) => {
     const val = Number(nextAmt);
-    if (!val || val <= 0) return;
+    if (!analysis?.product || !val || val <= 0) return;
+    setQuantityConfirmed(true);
+    trackEvent('quantity_changed', { unit: nextUnit });
     try {
       const res = await api.post('/quantity/calculate', {
         product_id: analysis.product.id,
@@ -142,26 +200,98 @@ export default function ProductResult() {
       });
       setQtyResult(res.data);
     } catch {
-      // Ignore transient errors
+      // Deterministic client preview remains active
     }
   };
 
-  const handleLogIntake = async () => {
-    if (!user) {
-      navigate('/auth');
-      return;
-    }
-    try {
-      await api.post('/intake', {
-        product_id: analysis.product.id,
-        quantity_g_or_ml: Number(qtyAmount) || 30,
-        unit: qtyUnit,
+  const applyQuantity = (nextAmt, nextUnit = qtyUnit) => {
+    const clamped = Math.max(0.25, Math.min(5000, Math.round(Number(nextAmt) * 100) / 100));
+    setQtyAmount(clamped);
+    setQtyUnit(nextUnit);
+    recalcQuantity(clamped, nextUnit);
+  };
+
+  const consumedGrams = useMemo(
+    () => Math.round(unitToGrams(qtyUnit, qtyAmount, analysis?.product) * 10) / 10,
+    [qtyUnit, qtyAmount, analysis]
+  );
+
+  // Instant deterministic consumed nutrition (synced with backend qtyResult when available)
+  const consumedNutrition = useMemo(() => {
+    const nutri = analysis?.product?.nutrition;
+    if (!nutri) return null;
+    const f = consumedGrams / 100;
+    const calc = (v) => (v !== null && v !== undefined ? Math.round(Number(v) * f * 10) / 10 : null);
+    return {
+      calories: calc(nutri.energy_kcal),
+      protein: calc(nutri.protein_g),
+      fiber: calc(nutri.fiber_g),
+      sugar: calc(nutri.added_sugar_g ?? nutri.total_sugar_g),
+      addedSugar: calc(nutri.added_sugar_g),
+      totalSugar: calc(nutri.total_sugar_g),
+      sodium: calc(nutri.sodium_mg),
+      satFat: calc(nutri.saturated_fat_g),
+      transFat: calc(nutri.trans_fat_g),
+    };
+  }, [analysis, consumedGrams]);
+
+  const handleLogIntake = async (targetProd = null, customGrams = null, customAmt = null, customUnit = null, customMeal = mealType) => {
+    const prod = targetProd || analysis?.product;
+    if (!prod) return;
+    const grams = customGrams || consumedGrams;
+    const factor = grams / 100;
+    const n = prod.nutrition || {};
+    const cal = n.energy_kcal != null ? Math.round(n.energy_kcal * factor) : consumedNutrition?.calories ?? null;
+    const prot = n.protein_g != null ? Math.round(n.protein_g * factor * 10) / 10 : consumedNutrition?.protein ?? null;
+    const sug = (n.added_sugar_g ?? n.total_sugar_g) != null ? Math.round((n.added_sugar_g ?? n.total_sugar_g) * factor * 10) / 10 : consumedNutrition?.sugar ?? null;
+    const sod = n.sodium_mg != null ? Math.round(n.sodium_mg * factor) : consumedNutrition?.sodium ?? null;
+
+    if (user) {
+      try {
+        await api.post('/intake', {
+          product_id: prod.id,
+          quantity_g_or_ml: customAmt || qtyAmount,
+          unit: customUnit || qtyUnit,
+          meal_type: customMeal,
+        });
+      } catch {
+        // Fallback to local guest log if offline
+        addGuestFoodLog({
+          product_id: prod.id,
+          barcode: prod.barcode,
+          product_name: prod.name,
+          meal_type: customMeal,
+          amount: customAmt || qtyAmount,
+          unit: customUnit || qtyUnit,
+          grams,
+          calories: cal,
+          protein_g: prot,
+          sugar_g: sug,
+          sodium_mg: sod,
+        });
+      }
+    } else {
+      addGuestFoodLog({
+        product_id: prod.id,
+        barcode: prod.barcode,
+        product_name: prod.name,
+        meal_type: customMeal,
+        amount: customAmt || qtyAmount,
+        unit: customUnit || qtyUnit,
+        grams,
+        calories: cal,
+        protein_g: prot,
+        sugar_g: sug,
+        sodium_mg: sod,
       });
-      setIntakeSavedMsg('Added to your daily nutrition tracker.');
-      setTimeout(() => setIntakeSavedMsg(''), 3000);
-    } catch (err) {
-      setIntakeSavedMsg(err.response?.data?.detail || 'Could not log intake.');
     }
+
+    bumpIntakeVersion();
+    playFeedbackSound('logged');
+    triggerHaptic([30, 30, 40]);
+    trackEvent('food_logged', { meal_type: customMeal, category: prod.category_slug });
+    setIntakeSavedMsg(`Added to ${customMeal} (${grams}g) ✓`);
+    setTimeout(() => setIntakeSavedMsg(''), 3500);
   };
 
   const handleFavorite = async () => {
@@ -205,7 +335,7 @@ export default function ProductResult() {
         payload: { note: correctionText.trim() },
       });
       setCorrectionText('');
-      setStatusBanner('Label correction submitted for admin verification.');
+      setStatusBanner('Label correction submitted for verification.');
     } catch {
       setStatusBanner('Could not submit correction.');
     }
@@ -213,35 +343,35 @@ export default function ProductResult() {
 
   if (loading) {
     return (
-      <div className="max-w-5xl mx-auto px-4 py-12 space-y-6 animate-pulse" aria-busy="true">
-        <div className="h-44 rounded-3xl bg-black/5 dark:bg-white/5" />
-        <div className="h-32 rounded-3xl bg-black/5 dark:bg-white/5" />
-        <div className="h-64 rounded-3xl bg-black/5 dark:bg-white/5" />
+      <div className="max-w-4xl mx-auto px-4 py-10 space-y-5 animate-pulse" aria-busy="true">
+        <div className="h-32 rounded-3xl bg-[#17171C] border border-[#2C2C34]" />
+        <div className="h-52 rounded-3xl bg-[#17171C] border border-[#2C2C34]" />
+        <p className="text-center text-sm text-[#B4B6C0]">Checking food & serving details...</p>
       </div>
     );
   }
 
   if (errorInfo) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-5">
-        <div className="card-surface rounded-3xl p-8 space-y-4">
-          <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
-          <h1 className="text-xl font-extrabold">
-            {errorInfo.kind === 'not_found' ? 'Product Not Found' : 'Unable to Load Product'}
+      <div className="max-w-lg mx-auto px-4 py-14 text-center">
+        <div className="rounded-3xl bg-[#17171C] border border-[#2C2C34] p-7 space-y-4">
+          <AlertTriangle className="w-10 h-10 text-[#F2B33D] mx-auto" />
+          <h1 className="text-xl font-extrabold text-[#F3F3F5]">
+            {errorInfo.kind === 'not_found' ? "Couldn't find this barcode" : 'Unable to load food'}
           </h1>
-          <p className="text-sm text-[#3F4E48] dark:text-[#B7C7C0]">{errorInfo.message}</p>
-          <div className="flex flex-wrap justify-center gap-3 pt-2">
+          <p className="text-sm text-[#B4B6C0]">{errorInfo.message}</p>
+          <div className="flex flex-col sm:flex-row justify-center gap-3 pt-2">
             <Link
               to={`/scan-label${barcode ? `?barcode=${encodeURIComponent(barcode)}` : ''}`}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-[#064E3B] dark:bg-[#34D399] text-[#F8F5ED] dark:text-[#0B1613] font-bold text-sm"
+              className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#E11D2E] text-white font-bold text-sm"
             >
-              <Camera className="w-4 h-4" /> Photograph Label (OCR)
+              <Camera className="w-4 h-4" /> Take Photo of Label
             </Link>
             <Link
               to="/scan"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl card-surface font-bold text-sm"
+              className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#1F1F26] border border-[#2C2C34] font-bold text-sm text-[#F3F3F5]"
             >
-              Scan Another Barcode
+              Try Another Scan
             </Link>
           </div>
         </div>
@@ -261,12 +391,71 @@ export default function ProductResult() {
   );
   const servingRec = qtyResult?.serving_recommendation;
 
-  const severityStyles = {
-    danger: 'bg-[#2A1216] border-[#F0444F] text-[#FF5A64]',
-    warning: 'bg-amber-950/50 border-[#F2B33D]/60 text-[#F2B33D]',
-    safe: 'bg-emerald-950/50 border-[#2FBF71]/60 text-[#2FBF71]',
-    neutral: 'bg-[#1F1F26] border-[#2C2C34] text-[#CFD0D7]',
+  // Simple Contextual Verdict
+  let fitLabel = 'Consider an alternative';
+  let fitTone = 'bg-[#2A1216] border-[#F0444F] text-[#FF5A64]';
+  let FitIcon = ShieldAlert;
+  if (score?.is_sufficient_data === false) {
+    fitLabel = 'Verify full label';
+    fitTone = 'bg-[#1F1F26] border-[#2C2C34] text-[#CFD0D7]';
+    FitIcon = Info;
+  } else if (score?.overall_score >= 70 && dangerNutrients.length === 0) {
+    fitLabel = 'Good fit';
+    fitTone = 'bg-emerald-950/50 border-[#2FBF71]/60 text-[#2FBF71]';
+    FitIcon = CheckCircle2;
+  } else if (score?.overall_score >= 48 && dangerNutrients.length <= 1) {
+    fitLabel = 'Okay occasionally';
+    fitTone = 'bg-amber-950/50 border-[#F2B33D]/60 text-[#F2B33D]';
+    FitIcon = AlertTriangle;
+  }
+
+  // What's Good (clean factual points)
+  const goodPoints = [];
+  if (consumedNutrition?.protein >= 5) goodPoints.push(`${consumedNutrition.protein}g protein`);
+  if (consumedNutrition?.fiber >= 2.5) goodPoints.push(`${consumedNutrition.fiber}g useful fiber`);
+  if (nutri?.trans_fat_g !== null && nutri?.trans_fat_g !== undefined && nutri.trans_fat_g <= 0.1) {
+    goodPoints.push('no industrial trans fat');
+  }
+  if (consumedNutrition?.sugar !== null && consumedNutrition.sugar <= 3) {
+    goodPoints.push('low in sugar');
+  }
+  if (goodPoints.length === 0 && product.is_homemade_alternative) {
+    goodPoints.push('whole homemade ingredients');
+  }
+
+  // Watch Out (harmful points first with danger severity)
+  const watchOutPoints = [
+    ...dangerNutrients.map((f) => ({ text: `${f.label}: ${f.value_text} (${f.daily_pct ?? '?'}% of day)`, danger: true, detail: f.reason })),
+    ...dangerIngredients.map((i) => ({ text: `${i.name} (${i.risk_classification})`, danger: true, detail: i.classification_rationale })),
+    ...warningNutrients.map((f) => ({ text: `${f.label}: ${f.value_text}`, danger: false, detail: f.reason })),
+  ];
+
+  const handleListenExplanation = () => {
+    if (speakingId === 'main') {
+      stopSpeaking();
+      setSpeakingId(null);
+      return;
+    }
+    const servingTxt = `${qtyAmount} ${qtyUnit} (${consumedGrams} grams)`;
+    const calTxt = consumedNutrition?.calories != null ? `${consumedNutrition.calories} calories` : '';
+    const watchTxt = watchOutPoints.length
+      ? `Watch out for: ${watchOutPoints.slice(0, 2).map((w) => w.text).join(', ')}.`
+      : 'No major nutrient excesses flagged at this serving.';
+    const goodTxt = goodPoints.length ? `Good points: ${goodPoints.join(', ')}.` : '';
+    const recTxt = servingRec?.recommended_serving_text || '';
+    const speech = `${product.name}. For ${servingTxt}${calTxt ? `, about ${calTxt}` : ''}. Verdict: ${fitLabel}. ${goodTxt} ${watchTxt} ${recTxt}`;
+    setSpeakingId('main');
+    trackEvent('voice_explanation_played', { target: 'product_result' });
+    speakShort(speech, lang, () => setSpeakingId(null));
   };
+
+  // Partition Alternatives into Best Match, Budget Choice, Make it at home
+  const homemadeAlts = alternatives.filter((a) => a.is_homemade_alternative);
+  const packagedAlts = alternatives.filter((a) => !a.is_homemade_alternative);
+  const bestMatchAlt = packagedAlts[0] || alternatives[0] || null;
+  const budgetAlt = packagedAlts
+    .filter((a) => a.verified_price_inr != null)
+    .sort((a, b) => a.verified_price_inr - b.verified_price_inr)[0] || null;
 
   const getPer100Severity = (key, val) => {
     if (val === null || val === undefined) return 'neutral';
@@ -281,15 +470,22 @@ export default function ProductResult() {
     return 'neutral';
   };
 
-  const getFlagForMetric = (key) => nutrientFlags.find((f) => f.key === key);
+  const severityStyles = {
+    danger: 'bg-[#2A1216] border-[#F0444F] text-[#FF5A64]',
+    warning: 'bg-amber-950/45 border-[#F2B33D]/60 text-[#F2B33D]',
+    safe: 'bg-emerald-950/45 border-[#2FBF71]/60 text-[#2FBF71]',
+    neutral: 'bg-[#1F1F26] border-[#2C2C34] text-[#CFD0D7]',
+  };
+
+  const consumedUnitSummary = `${qtyAmount} ${qtyUnit} · ${consumedGrams}${product.category_slug === 'beverages' ? 'ml' : 'g'}`;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-5">
+      {/* Top Action Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           onClick={() => navigate(-1)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full card-surface text-xs font-bold"
+          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#17171C] border border-[#2C2C34] text-xs font-bold text-[#F3F3F5]"
         >
           <ChevronLeft className="w-4 h-4" /> Back
         </button>
@@ -298,18 +494,18 @@ export default function ProductResult() {
           <button
             onClick={handleFavorite}
             aria-pressed={isFavorite}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full card-surface text-xs font-bold"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#17171C] border border-[#2C2C34] text-xs font-bold text-[#F3F3F5]"
           >
-            <Heart className={`w-3.5 h-3.5 ${isFavorite ? 'fill-red-500 text-red-500' : ''}`} />
+            <Heart className={`w-3.5 h-3.5 ${isFavorite ? 'fill-[#E11D2E] text-[#E11D2E]' : ''}`} />
             {isFavorite ? 'Saved' : 'Save'}
           </button>
 
           <button
             onClick={() => toggleCompareProduct(product)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+            className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold border transition ${
               inCompare
-                ? 'bg-[#064E3B] text-white border-[#064E3B] dark:bg-[#34D399] dark:text-[#0B1613]'
-                : 'card-surface'
+                ? 'bg-[#2A1216] text-[#F3F3F5] border-[#E11D2E]'
+                : 'bg-[#17171C] border-[#2C2C34] text-[#CFD0D7]'
             }`}
           >
             <GitCompare className="w-3.5 h-3.5" />
@@ -318,818 +514,689 @@ export default function ProductResult() {
 
           <button
             onClick={() => setShareOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full card-surface text-xs font-bold"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#17171C] border border-[#2C2C34] text-xs font-bold text-[#F3F3F5]"
           >
-            <Share2 className="w-3.5 h-3.5" /> Share Card
+            <Share2 className="w-3.5 h-3.5" /> Share
           </button>
-
-          <Link
-            to={`/netra-ai?barcode=${encodeURIComponent(product.barcode || '')}&product_id=${product.id}`}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#064E3B] dark:bg-[#34D399] text-[#F8F5ED] dark:text-[#0B1613] text-xs font-bold"
-          >
-            <Sparkles className="w-3.5 h-3.5" /> {t('askNetra')}
-          </Link>
         </div>
       </div>
 
-      {/* Product Header Card */}
-      <section className="card-surface rounded-3xl p-5 sm:p-7 grid md:grid-cols-12 gap-6 items-center">
-        <div className="md:col-span-3 flex items-center justify-center bg-black/[0.03] dark:bg-white/[0.04] rounded-2xl p-4 h-44">
+      {/* 1. COMPACT FOOD HEADER + RECALL/PERSONAL ALERTS */}
+      <section className="rounded-3xl bg-[#17171C] border border-[#2C2C34] p-5 sm:p-6 flex items-center gap-4">
+        <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-[#1F1F26] border border-[#2C2C34] flex items-center justify-center shrink-0 overflow-hidden p-1.5">
           {product.image_url ? (
-            <img
-              src={product.image_url}
-              alt={product.name}
-              className="max-h-36 object-contain rounded-xl"
-            />
+            <img src={product.image_url} alt={product.name} className="max-h-full object-contain rounded-xl" />
           ) : (
-            <div className="text-center space-y-1 text-[#3F4E48] dark:text-[#B7C7C0]">
-              <Bookmark className="w-8 h-8 mx-auto opacity-50" />
-              <p className="text-[11px] font-semibold">{product.category_name}</p>
-            </div>
+            <Bookmark className="w-7 h-7 text-[#8E909B]" aria-hidden="true" />
           )}
         </div>
-
-        <div className="md:col-span-9 space-y-3">
+        <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="px-2.5 py-0.5 rounded-full font-bold bg-[#064E3B]/10 dark:bg-[#34D399]/15 text-[#064E3B] dark:text-[#34D399]">
+            <span className="px-2.5 py-0.5 rounded-full font-bold bg-[#1F1F26] border border-[#2C2C34] text-[#CFD0D7]">
               {product.category_name}
             </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-black/5 dark:bg-white/10 font-medium">
-              Market: {product.country_market} ({jurisdiction})
+            <span className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full font-bold border ${fitTone}`}>
+              <FitIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{fitLabel}</span>
             </span>
-            {product.barcode && (
-              <span className="font-mono text-[11px] text-[#3F4E48] dark:text-[#B7C7C0]">
-                Barcode: {product.barcode}
-              </span>
-            )}
           </div>
-
-          <h1 className="text-2xl sm:text-3xl font-extrabold leading-tight">{product.name}</h1>
-          <p className="text-sm font-semibold text-[#3F4E48] dark:text-[#B7C7C0]">
-            {product.brand_name || 'Brand unverified'}
-            {product.serving_size_label ? ` • Serving: ${product.serving_size_label}` : ''}
-            {product.verified_price_inr ? ` • Verified Ref. Price: ₹${product.verified_price_inr}` : ''}
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#F3F3F5] leading-snug">
+            {product.name}
+          </h1>
+          <p className="text-xs sm:text-sm text-[#B4B6C0]">
+            {product.brand_name || 'Verified label'}
+            {product.verified_price_inr ? ` · ₹${product.verified_price_inr}` : ''}
           </p>
-
-          <div className="flex flex-wrap gap-4 text-[11px] text-[#3F4E48] dark:text-[#B7C7C0]">
-            <span>
-              Source: <strong>{prov?.source_name || product.source_name}</strong>
-              {prov?.source_url && (
-                <a href={prov.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center ml-1 text-[#064E3B] dark:text-[#34D399] hover:underline">
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
-            </span>
-            <span>
-              {t('lastVerified')}: <strong>{formatDateLocale(product.last_verified_at, lang)}</strong>
-            </span>
-          </div>
         </div>
       </section>
 
-      {/* Recall / Safety Alerts */}
       {recalls?.length > 0 && (
-        <section role="alert" className="rounded-2xl p-4 bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-700 space-y-2">
+        <section role="alert" className="rounded-2xl p-4 bg-[#2A1216] border border-[#F0444F] space-y-2">
           {recalls.map((r) => (
-            <div key={r.id} className="flex items-start gap-2.5 text-xs">
-              <ShieldAlert className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+            <div key={r.id} className="flex items-start gap-2.5 text-xs text-[#F3F3F5]">
+              <ShieldAlert className="w-4 h-4 text-[#FF5A64] shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold text-red-900 dark:text-red-200">{r.title} ({r.authority})</p>
-                <p className="text-red-800 dark:text-red-300">{r.reason}</p>
+                <p className="font-bold text-[#FF5A64]">{r.title} ({r.authority})</p>
+                <p>{r.reason}</p>
               </div>
             </div>
           ))}
         </section>
       )}
 
-      {/* Personalized Warnings (Explicitly Separated from General Analysis) */}
       {notices?.length > 0 && (
-        <section className="rounded-2xl p-4 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 space-y-2">
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-900 dark:text-amber-300">
-            Personalized Considerations (Based on Your Consented Profile)
+        <section className="rounded-2xl p-4 bg-amber-950/40 border border-[#F2B33D]/50 space-y-1.5">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#F2B33D]">
+            Personal Fit Notice
           </p>
           {notices.map((n, idx) => (
-            <div key={idx} className="text-xs space-y-0.5">
-              <p className="font-bold">{n.title}</p>
-              <p className="text-[#3F4E48] dark:text-[#B7C7C0]">{n.detail} ({n.basis})</p>
-            </div>
+            <p key={idx} className="text-xs text-[#F3F3F5]">
+              <strong>{n.title}:</strong> {n.detail}
+            </p>
           ))}
         </section>
       )}
 
-      {/* Aahar Health Score Gauge */}
-      <ScoreGauge healthScore={score} />
-
-      {/* Per-Serving Quantity Recommendation & Harmful Danger Highlights */}
-      <section
-        aria-label="Per-serving consumption guide and harmful ingredient alerts"
-        className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 border-[#2C2C34]"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-[#FF5A64] flex items-center gap-1.5">
-              <Utensils className="w-3.5 h-3.5" aria-hidden="true" />
-              Per-Serving Consumption & Harm Check
-            </p>
-            <h2 className="text-base sm:text-lg font-extrabold text-[#F3F3F5]">
-              {product.is_consumable
-                ? `How Much to Eat (${qtyResult?.suggested_serving_label || product.serving_size_label || '1 serving'})`
-                : 'Usage & Safety Guidance'}
-            </h2>
-          </div>
-
-          {servingRec?.frequency_badge && (
-            <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
-                severityStyles[servingRec.badge_severity || 'neutral']
-              }`}
-            >
-              {servingRec.badge_severity === 'danger' ? (
-                <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              ) : servingRec.badge_severity === 'warning' ? (
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              )}
-              <span>{servingRec.frequency_badge}</span>
-            </span>
-          )}
-        </div>
-
-        {/* Concrete Serving Size & Quantity Suggestion */}
-        {servingRec && (
-          <div className="rounded-2xl p-4 bg-[#1F1F26] border border-[#2C2C34] space-y-1.5">
-            <p className="text-sm font-bold text-[#F3F3F5]">
-              {servingRec.recommended_serving_text}
-            </p>
-            {servingRec.max_daily_servings_note && (
-              <p className="text-xs text-[#CFD0D7]">{servingRec.max_daily_servings_note}</p>
-            )}
-          </div>
-        )}
-
-        {/* Harm / Danger Highlights (Red Alert for harmful nutrients & high-concern additives) */}
-        {dangerNutrients.length > 0 || dangerIngredients.length > 0 ? (
-          <div
-            role="alert"
-            className="rounded-2xl p-4 bg-[#2A1216] border border-[#F0444F] space-y-2.5"
-          >
-            <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#FF5A64]">
-              <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                Harmful / High-Risk Points Highlighted ({dangerNutrients.length + dangerIngredients.length})
-              </span>
-            </div>
-            <ul className="space-y-2 text-xs sm:text-sm">
-              {dangerNutrients.map((f) => (
-                <li key={f.key} className="flex items-start gap-2.5 text-[#F3F3F5]">
-                  <span className="px-2 py-0.5 rounded bg-[#E11D2E] text-white text-[11px] font-bold shrink-0 mt-0.5">
-                    HIGH {f.label.toUpperCase()}
-                  </span>
-                  <span>{f.reason}</span>
-                </li>
-              ))}
-              {dangerIngredients.map((ing, idx) => (
-                <li key={`${ing.name}-${idx}`} className="flex items-start gap-2.5 text-[#F3F3F5]">
-                  <span className="px-2 py-0.5 rounded bg-[#E11D2E] text-white text-[11px] font-bold shrink-0 mt-0.5">
-                    HARMFUL ADDITIVE
-                  </span>
-                  <span>
-                    <strong>{ing.name}</strong> ({ing.risk_classification}): {ing.classification_rationale}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          product.is_consumable &&
-          nutri && (
-            <div className="rounded-2xl p-3.5 bg-emerald-950/40 border border-[#2FBF71]/50 text-xs sm:text-sm font-semibold text-[#2FBF71] flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>No harmful nutrient excesses or high-concern ingredients flagged at 1 serving.</span>
-            </div>
-          )
-        )}
-
-        {/* Moderate Points & Per-Serving Snapshot */}
-        {warningNutrients.length > 0 && (
-          <div className="rounded-xl p-3 bg-amber-950/35 border border-[#F2B33D]/50 text-xs text-[#F2B33D] flex flex-wrap items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span className="font-bold">Watch moderately:</span>
-            <span className="text-[#CFD0D7]">
-              {warningNutrients.map((w) => `${w.label} (${w.value_text})`).join(' • ')}
-            </span>
-          </div>
-        )}
-
-        {product.is_consumable && nutri && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('overview');
-                document.getElementById('qty-calculator-box')?.scrollIntoView({ behavior: 'smooth' });
-              }}
-              className="text-xs font-bold text-[#FF5A64] hover:underline inline-flex items-center gap-1.5"
-            >
-              <Calculator className="w-3.5 h-3.5" aria-hidden="true" />
-              Adjust custom quantity ({qtyAmount} {qtyUnit}) →
-            </button>
-            <button
-              type="button"
-              onClick={handleLogIntake}
-              className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl bg-[#E11D2E] hover:bg-[#c81828] text-white transition"
-            >
-              <Plus className="w-3.5 h-3.5" /> Log 1 Serving to My Day
-            </button>
-          </div>
-        )}
-      </section>
-
-      {/* Immediate Healthier Alternatives Preview (always visible without needing to switch tabs) */}
-      {alternatives.length > 0 && (
-        <section className="card-surface rounded-2xl p-5 space-y-3" aria-label="Healthier alternatives preview">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-extrabold flex items-center gap-2 text-[#064E3B] dark:text-[#34D399]">
-              <Sparkles className="w-4 h-4" /> Suggested Healthier Alternatives ({alternatives.length})
-            </h2>
-            <button
-              type="button"
-              onClick={() => setActiveTab('alternatives')}
-              className="text-xs font-bold text-[#064E3B] dark:text-[#34D399] hover:underline inline-flex items-center gap-1"
-            >
-              View full details <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {alternatives.slice(0, 3).map((alt) => (
-              <Link
-                key={alt.product_id}
-                to={alt.barcode ? `/product/${alt.barcode}` : `/product/id/${alt.product_id}`}
-                className="p-3.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-black/5 dark:border-white/10 hover:border-[#064E3B] dark:hover:border-[#34D399] transition space-y-1.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    {alt.is_homemade_alternative && (
-                      <span className="inline-block mb-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
-                        Homemade / Clean
-                      </span>
-                    )}
-                    <p className="font-bold text-xs leading-snug line-clamp-2">{alt.name}</p>
-                  </div>
-                  <span className="text-sm font-extrabold text-[#064E3B] dark:text-[#34D399] shrink-0">
-                    {alt.health_score ? `${Math.round(alt.health_score)}/100` : 'N/A'}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#3F4E48] dark:text-[#B7C7C0] line-clamp-2">
-                  {alt.why_better}
+      {/* 2. CONSUMED QUANTITY + SIMPLE FIRST RESULT VIEW */}
+      {product.is_consumable ? (
+        <section className="rounded-3xl bg-[#17171C] border border-[#2C2C34] p-5 sm:p-6 space-y-5">
+          {/* Quantity Controls */}
+          <div className="space-y-3 pb-4 border-b border-[#2C2C34]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[#B4B6C0]">
+                  {quantityConfirmed ? 'Consumed quantity' : 'Estimated quantity'}
                 </p>
-              </Link>
-            ))}
+                <p className="text-lg sm:text-xl font-extrabold text-[#F3F3F5]">
+                  {consumedUnitSummary}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Decrease quantity"
+                  onClick={() => applyQuantity(Math.max(0.5, Number(qtyAmount) - 0.5))}
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E] flex items-center justify-center text-[#F3F3F5]"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Increase quantity"
+                  onClick={() => applyQuantity(Number(qtyAmount) + 0.5)}
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E] flex items-center justify-center text-[#F3F3F5]"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+                <select
+                  aria-label="Quantity unit"
+                  value={qtyUnit}
+                  onChange={(e) => applyQuantity(qtyAmount, e.target.value)}
+                  className="min-h-[44px] px-3 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-sm font-bold text-[#F3F3F5]"
+                >
+                  {HUMAN_UNITS.map((u) => (
+                    <option key={u.value} value={u.value}>
+                      {u.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Quick Half / 1 / 1.5 / 2 / Custom Presets */}
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                ['½', 0.5],
+                ['1', 1],
+                ['1½', 1.5],
+                ['2', 2],
+              ].map(([lbl, val]) => (
+                <button
+                  key={lbl}
+                  type="button"
+                  onClick={() => {
+                    setCustomInputOpen(false);
+                    applyQuantity(val);
+                  }}
+                  className={`min-h-[40px] px-4 rounded-xl text-sm font-bold border transition ${
+                    Number(qtyAmount) === val && !customInputOpen
+                      ? 'bg-[#2A1216] border-[#E11D2E] text-[#F3F3F5]'
+                      : 'bg-[#1F1F26] border-[#2C2C34] text-[#CFD0D7]'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setCustomInputOpen((v) => !v)}
+                className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold border transition ${
+                  customInputOpen
+                    ? 'bg-[#2A1216] border-[#E11D2E] text-[#F3F3F5]'
+                    : 'bg-[#1F1F26] border-[#2C2C34] text-[#CFD0D7]'
+                }`}
+              >
+                Change amount
+              </button>
+              {customInputOpen && (
+                <input
+                  type="number"
+                  min="0.25"
+                  step="any"
+                  aria-label="Custom quantity amount"
+                  value={qtyAmount}
+                  onChange={(e) => applyQuantity(e.target.value)}
+                  className="w-24 min-h-[40px] px-3 rounded-xl bg-[#0D0D10] border border-[#E11D2E] text-sm font-bold text-[#F3F3F5]"
+                />
+              )}
+            </div>
           </div>
+
+          {/* Primary Consumed Result (Calories + Good + Watch Out) */}
+          {nutri ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="font-display font-bold text-[44px] sm:text-[52px] leading-none text-[#F3F3F5]">
+                    {consumedNutrition?.calories ?? '—'}{' '}
+                    <span className="text-xl text-[#B4B6C0] font-sans font-bold">kcal</span>
+                  </p>
+                  <p className="text-xs text-[#B4B6C0] mt-1">
+                    {servingRec?.recommended_serving_text || `Calculated deterministically for ${consumedUnitSummary}`}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleListenExplanation}
+                  className="min-h-[48px] inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E] text-sm font-bold text-[#F3F3F5] transition"
+                >
+                  {speakingId === 'main' ? (
+                    <>
+                      <VolumeX className="w-4 h-4 text-[#FF5A64]" /> Stop listening
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="w-4 h-4 text-[#FF5A64]" /> Explain this to me
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                {/* WHAT'S GOOD */}
+                <div className="rounded-2xl p-4 bg-[#1F1F26] border border-[#2C2C34] space-y-2">
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-[#2FBF71]">
+                    WHAT&apos;S GOOD
+                  </p>
+                  {goodPoints.length > 0 ? (
+                    <ul className="space-y-1.5 text-sm text-[#F3F3F5]">
+                      {goodPoints.map((pt) => (
+                        <li key={pt} className="flex items-center gap-2">
+                          <Check className="w-4 h-4 text-[#2FBF71] shrink-0" />
+                          <span>{pt}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-[#B4B6C0]">Quick energy for occasional cravings.</p>
+                  )}
+                </div>
+
+                {/* WATCH OUT (Danger Highlights) */}
+                <div
+                  className={`rounded-2xl p-4 border space-y-2 ${
+                    dangerNutrients.length > 0 || dangerIngredients.length > 0
+                      ? 'bg-[#2A1216] border-[#F0444F]'
+                      : 'bg-[#1F1F26] border-[#2C2C34]'
+                  }`}
+                >
+                  <p
+                    className={`text-xs font-extrabold uppercase tracking-wider ${
+                      dangerNutrients.length > 0 || dangerIngredients.length > 0
+                        ? 'text-[#FF5A64]'
+                        : 'text-[#F2B33D]'
+                    }`}
+                  >
+                    WATCH OUT
+                  </p>
+                  {watchOutPoints.length > 0 ? (
+                    <ul className="space-y-1.5 text-sm">
+                      {watchOutPoints.slice(0, 4).map((w, i) => (
+                        <li
+                          key={i}
+                          className={`flex items-start gap-2 ${w.danger ? 'text-[#FF5A64] font-bold' : 'text-[#F2B33D]'}`}
+                        >
+                          <span aria-hidden="true">↑</span>
+                          <span>{w.text}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-[#2FBF71]">No high sugar, sodium, or additive excesses at this portion.</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-2xl p-4 bg-[#1F1F26] border border-[#2C2C34] flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-[#CFD0D7]">Nutrition panel is missing for this pack.</p>
+              <Link to="/scan-label" className="min-h-[44px] inline-flex items-center px-4 rounded-xl bg-[#E11D2E] text-white text-xs font-bold">
+                Photo nutrition box
+              </Link>
+            </div>
+          )}
+
+          {/* Primary & Secondary Actions */}
+          <div className="space-y-3 pt-1">
+            <div className="grid sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('alternatives');
+                  trackEvent('alternative_opened', { source_category: product.category_slug });
+                  document.getElementById('details-section')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="min-h-[52px] w-full rounded-2xl bg-[#E11D2E] hover:bg-[#c81828] text-white font-bold text-[16px] inline-flex items-center justify-center gap-2 transition"
+              >
+                <Sparkles className="w-4 h-4" />
+                Find a better option
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleLogIntake()}
+                className="min-h-[52px] w-full rounded-2xl bg-[#1F1F26] hover:bg-[#272730] border border-[#2C2C34] hover:border-[#2FBF71] text-[#F3F3F5] font-bold text-[16px] inline-flex items-center justify-center gap-2 transition"
+              >
+                <Plus className="w-4 h-4 text-[#2FBF71]" />
+                Add to my day ({mealType})
+              </button>
+            </div>
+
+            {/* Meal Slot Selector */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Meal slot">
+                {MEAL_SLOTS.map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => setMealType(slot)}
+                    className={`min-h-[36px] px-3 py-1 rounded-full text-xs font-bold capitalize border transition ${
+                      mealType === slot
+                        ? 'bg-[#2A1216] border-[#E11D2E] text-[#F3F3F5]'
+                        : 'bg-[#1F1F26] border-[#2C2C34] text-[#B4B6C0]'
+                    }`}
+                  >
+                    {slot}
+                  </button>
+                ))}
+              </div>
+              {intakeSavedMsg && (
+                <p role="status" className="text-xs font-bold text-[#2FBF71]">
+                  {intakeSavedMsg}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section className="rounded-3xl bg-[#17171C] border border-[#2C2C34] p-5 space-y-2 text-sm text-[#CFD0D7]">
+          <p className="font-bold text-[#F3F3F5]">{qtyResult?.intended_use_note || 'External consumer product.'}</p>
+          <p>{qtyResult?.suggested_usage}</p>
         </section>
       )}
 
-      {/* Score Breakdown & Warnings */}
-      {(score?.breakdown?.length > 0 || score?.warnings?.length > 0) && (
-        <div className="grid md:grid-cols-2 gap-4">
-          {score.breakdown?.length > 0 && (
-            <div className="card-surface rounded-2xl p-5 space-y-3">
-              <h2 className="text-sm font-extrabold">Score Breakdown</h2>
-              <div className="space-y-2.5">
-                {score.breakdown.map((b) => (
-                  <div key={b.factor} className="space-y-1">
-                    <div className="flex justify-between text-xs font-semibold">
-                      <span>{b.factor}</span>
-                      <span>{b.score} / {b.max_score}</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-                      <div
-                        className="h-full bg-[#064E3B] dark:bg-[#34D399] rounded-full"
-                        style={{ width: `${Math.min(100, (b.score / b.max_score) * 100)}%` }}
-                      />
-                    </div>
-                    <p className="text-[11px] text-[#3F4E48] dark:text-[#B7C7C0]">{b.note}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="card-surface rounded-2xl p-5 space-y-3">
-            <h2 className="text-sm font-extrabold">Key Observations & Allergens</h2>
-            {product.allergens?.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {product.allergens.map((a) => (
-                  <span key={a} className="px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200">
-                    Allergen: {a}
-                  </span>
-                ))}
-              </div>
-            )}
-            <ul className="space-y-2 text-xs">
-              {score?.warnings?.length > 0 ? (
-                score.warnings.map((w) => {
-                  const isDangerWarn = /high|excess|exceed|industrial|prohibited|risk|sodium|sugar|saturated|trans/i.test(w);
-                  return (
-                    <li
-                      key={w}
-                      className={`flex items-start gap-2 p-2.5 rounded-xl border ${
-                        isDangerWarn
-                          ? 'bg-[#2A1216] border-[#F0444F] text-[#FF5A64] font-semibold'
-                          : 'bg-amber-950/35 border-[#F2B33D]/50 text-[#F2B33D]'
-                      }`}
-                    >
-                      {isDangerWarn ? (
-                        <ShieldAlert className="w-4 h-4 text-[#FF5A64] shrink-0 mt-0.5" aria-hidden="true" />
-                      ) : (
-                        <AlertTriangle className="w-4 h-4 text-[#F2B33D] shrink-0 mt-0.5" aria-hidden="true" />
-                      )}
-                      <span>{w}</span>
-                    </li>
-                  );
-                })
-              ) : (
-                <li className="flex items-center gap-2 text-[#2FBF71]">
-                  <Info className="w-3.5 h-3.5" /> No major nutrient threshold flags triggered.
-                </li>
-              )}
-            </ul>
-          </div>
+      {/* 3. PROGRESSIVE DISCLOSURE TABS (Better Options | Full Nutrition | Ingredients | Score & Source | Reviews) */}
+      <div id="details-section" className="space-y-4">
+        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1" role="tablist">
+          {[
+            ['alternatives', `Better Options (${alternatives.length})`],
+            ['nutrition', 'Full Nutrition & Per 100g'],
+            ['ingredients', `Ingredients (${ingredients.length})`],
+            ['details', 'Why? & Source'],
+            ['community', 'Reviews & Fix'],
+          ].map(([tabKey, label]) => (
+            <button
+              key={tabKey}
+              role="tab"
+              aria-selected={activeTab === tabKey}
+              onClick={() => setActiveTab(tabKey)}
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold shrink-0 border transition ${
+                activeTab === tabKey
+                  ? 'bg-[#E11D2E] border-[#E11D2E] text-white'
+                  : 'bg-[#17171C] border-[#2C2C34] text-[#CFD0D7]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
-      )}
 
-      {/* Progressive Disclosure Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-black/10 dark:border-white/10 pb-2" role="tablist">
-        {[
-          ['overview', 'Nutrition & Quantity Calculator'],
-          ['ingredients', `Ingredients (${ingredients.length})`],
-          ['alternatives', `Alternatives (${alternatives.length})`],
-          ['community', 'Reviews & Corrections'],
-        ].map(([tabKey, label]) => (
-          <button
-            key={tabKey}
-            role="tab"
-            aria-selected={activeTab === tabKey}
-            onClick={() => setActiveTab(tabKey)}
-            className={`px-4 py-2 rounded-full text-xs font-bold transition ${
-              activeTab === tabKey
-                ? 'bg-[#064E3B] text-[#F8F5ED] dark:bg-[#34D399] dark:text-[#0B1613]'
-                : 'hover:bg-black/5 dark:hover:bg-white/10'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {/* TAB 1: NUTRITION & QUANTITY CALCULATOR */}
-      {activeTab === 'overview' && (
-        <div className="grid lg:grid-cols-2 gap-6">
-          <div className="card-surface rounded-2xl p-5 space-y-4">
-            <h2 className="text-base font-extrabold">
-              {product.is_consumable ? `Nutrition Facts (${nutri?.basis || 'per 100 g'})` : 'Product Formulation Profile'}
-            </h2>
-            {product.is_consumable ? (
-              nutri ? (
-                <div className="divide-y divide-black/10 dark:divide-white/10 text-sm">
-                  {[
-                    ['Energy', nutri.energy_kcal, 'kcal'],
-                    ['Protein', nutri.protein_g, 'g'],
-                    ['Carbohydrates', nutri.carbohydrates_g, 'g'],
-                    ['Total Sugar', nutri.total_sugar_g, 'g'],
-                    ['Added Sugar', nutri.added_sugar_g, 'g'],
-                    ['Dietary Fiber', nutri.fiber_g, 'g'],
-                    ['Total Fat', nutri.total_fat_g, 'g'],
-                    ['Saturated Fat', nutri.saturated_fat_g, 'g'],
-                    ['Trans Fat', nutri.trans_fat_g, 'g'],
-                    ['Sodium', nutri.sodium_mg, 'mg'],
-                  ].map(([label, val, unit]) => {
-                    const sev = getPer100Severity(label, val);
-                    return (
-                      <div
-                        key={label}
-                        className={`py-2.5 px-2.5 flex items-center justify-between gap-2 rounded-lg ${
-                          sev === 'danger'
-                            ? 'bg-[#2A1216] border-l-4 border-[#F0444F] text-[#FF5A64]'
-                            : sev === 'warning'
-                            ? 'bg-amber-950/30 border-l-4 border-[#F2B33D] text-[#F2B33D]'
-                            : sev === 'safe'
-                            ? 'bg-emerald-950/25 border-l-4 border-[#2FBF71] text-[#2FBF71]'
-                            : ''
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5 font-medium">
-                          {sev === 'danger' && <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                          <span>{label}</span>
-                          {sev === 'danger' && (
-                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#E11D2E] text-white">
-                              Harmful Excess
-                            </span>
-                          )}
-                        </span>
-                        <span className="font-bold">
-                          {val !== null && val !== undefined ? `${formatNumberLocale(val, lang)} ${unit}` : 'Not declared'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
-                  Nutrition panel values are not available yet.{' '}
-                  <Link to="/scan-label" className="underline font-bold text-[#064E3B] dark:text-[#34D399]">
-                    Upload nutrition label photo
-                  </Link>
-                </p>
-              )
+        {/* TAB 1: STRUCTURED ALTERNATIVES (Best Match | Budget Choice | Make It At Home) */}
+        {activeTab === 'alternatives' && (
+          <div className="space-y-4">
+            {alternatives.length === 0 ? (
+              <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-6 text-sm text-[#B4B6C0]">
+                This food already ranks well in its group, or ask Ahaar for quick home ideas.
+              </div>
             ) : (
-              <p className="text-sm text-[#3F4E48] dark:text-[#B7C7C0]">
-                This is a non-food consumer product ({product.category_name}). Exposure route and
-                intended-use precautions apply instead of nutritional tables.
-              </p>
-            )}
-          </div>
-
-          {/* Interactive Quantity Calculator */}
-          <div id="qty-calculator-box" className="card-surface rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-extrabold flex items-center gap-2">
-                <Calculator className="w-4 h-4 text-[#FF5A64]" />
-                {t('quantityCalc')}
-              </h2>
-              {product.is_consumable && nutri && (
-                <button
-                  onClick={handleLogIntake}
-                  className="inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-full bg-[#2A1216] border border-[#E11D2E] text-[#FF5A64]"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Log to Tracker
-                </button>
-              )}
-            </div>
-
-            {intakeSavedMsg && (
-              <p className="text-xs font-semibold text-[#2FBF71]">{intakeSavedMsg}</p>
-            )}
-
-            {product.is_consumable && nutri ? (
               <>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    ['½ Serving', '0.5', 'serving'],
-                    ['1 Serving', '1', 'serving'],
-                    ['2 Servings', '2', 'serving'],
-                    ['100 g/ml', '100', 'g'],
-                  ].map(([lbl, a, u]) => (
-                    <button
-                      key={lbl}
-                      type="button"
-                      onClick={() => {
-                        setQtyAmount(a);
-                        setQtyUnit(u);
-                        handleCalculateQty(a, u);
-                      }}
-                      className={`text-xs font-bold px-3 py-1.5 rounded-full border transition ${
-                        qtyAmount === a && qtyUnit === u
-                          ? 'bg-[#2A1216] border-[#E11D2E] text-[#F3F3F5]'
-                          : 'bg-[#1F1F26] border-[#2C2C34] text-[#CFD0D7]'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    min="1"
-                    step="any"
-                    aria-label="Consumption amount"
-                    value={qtyAmount}
-                    onChange={(e) => {
-                      setQtyAmount(e.target.value);
-                      handleCalculateQty(e.target.value, qtyUnit);
-                    }}
-                    className="w-28 px-3 py-2 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-sm font-bold text-[#F3F3F5]"
-                  />
-                  <select
-                    aria-label="Measurement unit"
-                    value={qtyUnit}
-                    onChange={(e) => {
-                      setQtyUnit(e.target.value);
-                      handleCalculateQty(qtyAmount, e.target.value);
-                    }}
-                    className="px-3 py-2 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-sm font-semibold text-[#F3F3F5]"
-                  >
-                    <option value="g" className="text-black bg-white">grams (g)</option>
-                    <option value="ml" className="text-black bg-white">milliliters (ml)</option>
-                    <option value="tsp" className="text-black bg-white">teaspoons (tsp)</option>
-                    <option value="serving" className="text-black bg-white">servings</option>
-                  </select>
-                </div>
-
-                {qtyResult?.serving_recommendation?.recommended_serving_text && (
-                  <p className="text-xs font-semibold text-[#CFD0D7] p-2.5 rounded-xl bg-[#1F1F26] border border-[#2C2C34]">
-                    {qtyResult.serving_recommendation.recommended_serving_text}
-                  </p>
-                )}
-
-                {qtyResult?.intake_breakdown && (
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    {[
-                      ['Calories', qtyResult.intake_breakdown.calories_kcal, 'kcal', qtyResult.intake_breakdown.calories_pct_daily, 'calories'],
-                      ['Sugar', qtyResult.intake_breakdown.added_sugar_g ?? qtyResult.intake_breakdown.total_sugar_g, 'g', qtyResult.intake_breakdown.added_sugar_pct_daily_25g ?? qtyResult.intake_breakdown.sugar_pct_daily_50g, qtyResult.intake_breakdown.added_sugar_g !== null && qtyResult.intake_breakdown.added_sugar_g !== undefined ? 'added_sugar' : 'total_sugar'],
-                      ['Sodium', qtyResult.intake_breakdown.sodium_mg, 'mg', qtyResult.intake_breakdown.sodium_pct_daily, 'sodium'],
-                      ['Sat. Fat', qtyResult.intake_breakdown.saturated_fat_g, 'g', qtyResult.intake_breakdown.saturated_fat_pct_daily, 'saturated_fat'],
-                      ['Trans Fat', qtyResult.intake_breakdown.trans_fat_g, 'g', qtyResult.intake_breakdown.trans_fat_pct_daily, 'trans_fat'],
-                      ['Protein', qtyResult.intake_breakdown.protein_g, 'g', qtyResult.intake_breakdown.protein_pct_daily, 'protein'],
-                    ].map(([lbl, v, u, pct, flagKey]) => {
-                      const f = getFlagForMetric(flagKey);
-                      const sev = f?.severity || 'neutral';
-                      return (
-                        <div
-                          key={lbl}
-                          className={`p-3 rounded-xl border ${severityStyles[sev]}`}
+                {bestMatchAlt && (
+                  <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-5 space-y-3">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#2FBF71]">
+                      Best match for you
+                    </span>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-lg font-extrabold text-[#F3F3F5]">{bestMatchAlt.name}</h3>
+                        <p className="text-xs text-[#B4B6C0]">{bestMatchAlt.brand_name}</p>
+                      </div>
+                      <BandBadge band={bestMatchAlt.band} score={bestMatchAlt.health_score} />
+                    </div>
+                    <p className="text-sm text-[#CFD0D7]">{bestMatchAlt.why_better}</p>
+                    <ul className="text-xs text-[#2FBF71] space-y-1">
+                      {(bestMatchAlt.advantages || []).slice(0, 3).map((adv) => (
+                        <li key={adv}>✓ {adv}</li>
+                      ))}
+                    </ul>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {bestMatchAlt.barcode && (
+                        <Link
+                          to={`/product/${bestMatchAlt.barcode}`}
+                          onClick={() => trackEvent('alternative_clicked', { type: 'best_match' })}
+                          className="min-h-[42px] px-4 rounded-xl bg-[#E11D2E] text-white text-xs font-bold inline-flex items-center gap-1.5"
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <p className="font-semibold opacity-90">{lbl}</p>
-                            {sev === 'danger' && (
-                              <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[#E11D2E] text-white">
-                                High Risk
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-sm font-extrabold text-[#F3F3F5] mt-0.5">
-                            {v !== null && v !== undefined ? `${v} ${u}` : 'N/A'}
-                          </p>
-                          {pct !== null && pct !== undefined && (
-                            <p className="text-[11px] font-semibold mt-0.5">
-                              {pct}% of daily limit
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
+                          See this food <ArrowRight className="w-3.5 h-3.5" />
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          toggleCompareProduct({ id: bestMatchAlt.product_id, barcode: bestMatchAlt.barcode, name: bestMatchAlt.name });
+                          navigate('/compare');
+                        }}
+                        className="min-h-[42px] px-4 rounded-xl bg-[#1F1F26] border border-[#2C2C34] text-xs font-bold text-[#F3F3F5]"
+                      >
+                        Compare
+                      </button>
+                    </div>
                   </div>
                 )}
 
-                <ul className="text-[11px] space-y-1 text-[#3F4E48] dark:text-[#B7C7C0]">
-                  {(qtyResult?.precautions || []).map((p) => (
-                    <li key={p}>• {p}</li>
-                  ))}
-                </ul>
+                {budgetAlt && budgetAlt.product_id !== bestMatchAlt?.product_id && (
+                  <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#F2B33D]">
+                        Budget choice
+                      </span>
+                      <span className="text-xs font-bold text-[#F3F3F5]">₹{budgetAlt.verified_price_inr}</span>
+                    </div>
+                    <h3 className="text-base font-extrabold text-[#F3F3F5]">{budgetAlt.name}</h3>
+                    <p className="text-xs text-[#CFD0D7]">{budgetAlt.why_better}</p>
+                    {budgetAlt.barcode && (
+                      <Link
+                        to={`/product/${budgetAlt.barcode}`}
+                        onClick={() => trackEvent('alternative_clicked', { type: 'budget' })}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#FF5A64] hover:underline"
+                      >
+                        Inspect budget choice <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                    )}
+                  </div>
+                )}
+
+                {homemadeAlts.map((alt) => (
+                  <div key={alt.product_id} className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#2FBF71]">
+                        <ChefHat className="w-3.5 h-3.5" /> Make it at home
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs text-[#B4B6C0]">
+                        <Clock className="w-3.5 h-3.5" /> ~10 mins · 1 serving
+                      </span>
+                    </div>
+                    <h3 className="text-base font-extrabold text-[#F3F3F5]">{alt.name}</h3>
+                    <p className="text-xs text-[#CFD0D7]">{alt.why_better}</p>
+                    <p className="text-xs text-[#B4B6C0]">
+                      Mix fresh whole ingredients directly without refined oils or excess salt; adjust spice/herbs to taste.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (speakingId === alt.product_id) {
+                            stopSpeaking();
+                            setSpeakingId(null);
+                          } else {
+                            setSpeakingId(alt.product_id);
+                            speakShort(
+                              `Homemade option: ${alt.name}. ${alt.why_better}. Takes about 10 minutes with fresh kitchen ingredients.`,
+                              lang,
+                              () => setSpeakingId(null)
+                            );
+                          }
+                        }}
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[#1F1F26] border border-[#2C2C34] text-xs font-bold text-[#F3F3F5]"
+                      >
+                        <Volume2 className="w-3.5 h-3.5 text-[#FF5A64]" />
+                        {speakingId === alt.product_id ? 'Stop audio' : 'Listen to recipe'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleLogIntake(
+                            { id: alt.product_id, barcode: alt.barcode, name: alt.name, category_slug: product.category_slug },
+                            100,
+                            1,
+                            'serving',
+                            mealType
+                          )
+                        }
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#2FBF71] text-xs font-bold text-[#2FBF71]"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Add to my day
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </>
-            ) : (
-              <div className="space-y-2 text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
-                <p className="font-semibold text-[#0B1613] dark:text-[#F8F5ED]">
-                  {qtyResult?.intended_use_note || 'Follow label usage instructions.'}
-                </p>
-                <p>Usage: {qtyResult?.suggested_usage}</p>
-                <ul className="space-y-1">
-                  {(qtyResult?.precautions || []).map((p) => (
-                    <li key={p}>• {p}</li>
-                  ))}
-                </ul>
-              </div>
             )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* TAB 2: INGREDIENTS & CHEMICAL INTELLIGENCE */}
-      {activeTab === 'ingredients' && (
-        <div className="space-y-3">
-          {product.ingredients_raw && (
-            <div className="card-surface rounded-2xl p-4 text-xs">
-              <span className="font-bold">Raw Label Declaration: </span>
-              <span className="text-[#3F4E48] dark:text-[#B7C7C0]">{product.ingredients_raw}</span>
+        {/* TAB 2: FULL NUTRITION (Consumed + Per 100g Reference) */}
+        {activeTab === 'nutrition' && nutri && (
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-5 space-y-3">
+              <h3 className="text-sm font-extrabold text-[#F3F3F5]">
+                In what you consumed ({consumedUnitSummary})
+              </h3>
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                {[
+                  ['Calories', qtyResult?.intake_breakdown?.calories_kcal ?? consumedNutrition?.calories, 'kcal', qtyResult?.intake_breakdown?.calories_pct_daily, 'calories'],
+                  ['Sugar', qtyResult?.intake_breakdown?.added_sugar_g ?? qtyResult?.intake_breakdown?.total_sugar_g ?? consumedNutrition?.sugar, 'g', qtyResult?.intake_breakdown?.added_sugar_pct_daily_25g ?? qtyResult?.intake_breakdown?.sugar_pct_daily_50g, qtyResult?.intake_breakdown?.added_sugar_g != null ? 'added_sugar' : 'total_sugar'],
+                  ['Sodium', qtyResult?.intake_breakdown?.sodium_mg ?? consumedNutrition?.sodium, 'mg', qtyResult?.intake_breakdown?.sodium_pct_daily, 'sodium'],
+                  ['Sat. Fat', qtyResult?.intake_breakdown?.saturated_fat_g ?? consumedNutrition?.satFat, 'g', qtyResult?.intake_breakdown?.saturated_fat_pct_daily, 'saturated_fat'],
+                  ['Trans Fat', qtyResult?.intake_breakdown?.trans_fat_g ?? consumedNutrition?.transFat, 'g', qtyResult?.intake_breakdown?.trans_fat_pct_daily, 'trans_fat'],
+                  ['Protein', qtyResult?.intake_breakdown?.protein_g ?? consumedNutrition?.protein, 'g', qtyResult?.intake_breakdown?.protein_pct_daily, 'protein'],
+                ].map(([lbl, v, u, pct, fKey]) => {
+                  const fl = nutrientFlags.find((x) => x.key === fKey);
+                  const sev = fl?.severity || 'neutral';
+                  return (
+                    <div key={lbl} className={`p-3 rounded-xl border ${severityStyles[sev]}`}>
+                      <p className="font-semibold opacity-90">{lbl}</p>
+                      <p className="text-sm font-extrabold text-[#F3F3F5]">
+                        {v !== null && v !== undefined ? `${v} ${u}` : 'N/A'}
+                      </p>
+                      {pct !== null && pct !== undefined && <p className="text-[11px]">{pct}% of day</p>}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          )}
 
-          {ingredients.length === 0 ? (
-            <div className="card-surface rounded-2xl p-6 text-center text-sm text-[#3F4E48] dark:text-[#B7C7C0]">
-              No ingredient list found. Upload the ingredient label via the AI Label Scanner to analyze.
+            <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-5 space-y-3">
+              <h3 className="text-sm font-extrabold text-[#F3F3F5]">
+                Reference label ({nutri.basis || 'per 100g'})
+              </h3>
+              <div className="divide-y divide-[#2C2C34] text-xs">
+                {[
+                  ['Energy', nutri.energy_kcal, 'kcal'],
+                  ['Protein', nutri.protein_g, 'g'],
+                  ['Total Sugar', nutri.total_sugar_g, 'g'],
+                  ['Added Sugar', nutri.added_sugar_g, 'g'],
+                  ['Dietary Fiber', nutri.fiber_g, 'g'],
+                  ['Saturated Fat', nutri.saturated_fat_g, 'g'],
+                  ['Trans Fat', nutri.trans_fat_g, 'g'],
+                  ['Sodium', nutri.sodium_mg, 'mg'],
+                ].map(([label, val, unit]) => {
+                  const sev = getPer100Severity(label, val);
+                  return (
+                    <div
+                      key={label}
+                      className={`py-2 px-2 flex justify-between items-center rounded ${
+                        sev === 'danger' ? 'bg-[#2A1216] border-l-4 border-[#F0444F] text-[#FF5A64]' : ''
+                      }`}
+                    >
+                      <span className="font-medium">{label}</span>
+                      <span className="font-bold">
+                        {val !== null && val !== undefined ? `${formatNumberLocale(val, lang)} ${unit}` : 'Not declared'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          ) : (
-            ingredients.map((ing, idx) => {
+          </div>
+        )}
+
+        {/* TAB 3: INGREDIENTS */}
+        {activeTab === 'ingredients' && (
+          <div className="space-y-3">
+            {product.ingredients_raw && (
+              <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-4 text-xs text-[#CFD0D7]">
+                <strong className="text-[#F3F3F5]">Label list: </strong>
+                {product.ingredients_raw}
+              </div>
+            )}
+            {ingredients.map((ing, idx) => {
               const isOpen = expandedIng === idx;
               const isHarmfulIng = /High concern|Restricted/i.test(ing.risk_classification || '');
               return (
                 <div
                   key={`${ing.raw_name}-${idx}`}
-                  className={`rounded-2xl p-4 space-y-2 border ${
-                    isHarmfulIng
-                      ? 'bg-[#2A1216]/80 border-[#F0444F]'
-                      : 'card-surface'
+                  className={`rounded-2xl p-4 border space-y-2 ${
+                    isHarmfulIng ? 'bg-[#2A1216]/80 border-[#F0444F]' : 'bg-[#17171C] border-[#2C2C34]'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="font-bold text-sm">{ing.name}</h3>
-                        {ing.ins_number && (
-                          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-black/5 dark:bg-white/10">
-                            {ing.ins_number}
-                          </span>
-                        )}
-                        {ing.cas_number && (
-                          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-black/5 dark:bg-white/10">
-                            CAS {ing.cas_number}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
-                        {ing.category} • Purpose: {ing.purpose}
-                      </p>
+                      <h3 className="font-bold text-sm text-[#F3F3F5]">{ing.name}</h3>
+                      <p className="text-xs text-[#B4B6C0]">{ing.purpose}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <RiskBadge classification={ing.risk_classification} />
                       <button
+                        type="button"
                         onClick={() => setExpandedIng(isOpen ? null : idx)}
-                        className="text-xs font-bold text-[#064E3B] dark:text-[#34D399] hover:underline"
+                        className="text-xs font-bold text-[#FF5A64] hover:underline inline-flex items-center gap-1"
                       >
-                        {isOpen ? 'Hide details' : 'Scientific details'}
+                        {isOpen ? 'Hide' : 'Why?'} <ChevronDown className={`w-3.5 h-3.5 transition ${isOpen ? 'rotate-180' : ''}`} />
                       </button>
                     </div>
                   </div>
-
-                  <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
+                  <p className="text-xs text-[#CFD0D7]">
                     {lang === 'hi' && ing.simple_explanation_hi ? ing.simple_explanation_hi : ing.simple_explanation}
                   </p>
-
                   {isOpen && (
-                    <div className="pt-3 mt-2 border-t border-black/10 dark:border-white/10 grid sm:grid-cols-2 gap-3 text-xs">
-                      <div>
-                        <p className="font-bold">Scientific Context & Hazard vs. Exposure</p>
-                        <p className="text-[#3F4E48] dark:text-[#B7C7C0] mt-1">{ing.scientific_explanation}</p>
-                        <p className="mt-1"><strong>Inherent Hazard:</strong> {ing.inherent_hazard}</p>
-                        <p><strong>Exposure Route:</strong> {ing.exposure_route}</p>
-                        <p><strong>Dose-Dependent Risks:</strong> {ing.dose_dependent_risks}</p>
-                        <p><strong>Evidence Quality:</strong> {ing.evidence_quality}</p>
-                      </div>
-                      <div className="space-y-1.5">
-                        <p className="font-bold">Benefits, Adverse Effects & Regulations</p>
-                        <p><strong>Potential Benefits:</strong> {ing.potential_benefits}</p>
-                        <p><strong>Potential Adverse Effects:</strong> {ing.potential_adverse_effects}</p>
-                        {ing.vulnerable_populations?.length > 0 && (
-                          <p><strong>Vulnerable Groups:</strong> {ing.vulnerable_populations.join(', ')}</p>
-                        )}
-                        {ing.regulatory_statuses?.length > 0 && (
-                          <div className="space-y-1 pt-1">
-                            {ing.regulatory_statuses.map((rs) => (
-                              <div key={rs.jurisdiction} className="p-2 rounded-lg bg-black/5 dark:bg-white/5">
-                                <strong>{rs.jurisdiction}:</strong> {rs.status} {rs.max_limit_text ? `— ${rs.max_limit_text}` : ''}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        {ing.matched_slug && (
-                          <Link
-                            to={`/knowledge/${ing.matched_slug}`}
-                            className="inline-flex items-center gap-1 font-bold text-[#064E3B] dark:text-[#34D399] hover:underline pt-1"
-                          >
-                            Open Full Encyclopedia Monograph <ArrowRight className="w-3 h-3" />
-                          </Link>
-                        )}
-                      </div>
+                    <div className="pt-2 border-t border-[#2C2C34] text-xs text-[#B4B6C0] space-y-1">
+                      <p>{ing.scientific_explanation}</p>
+                      <p><strong className="text-[#F3F3F5]">Dose context:</strong> {ing.dose_dependent_risks}</p>
+                      {ing.matched_slug && (
+                        <Link to={`/knowledge/${ing.matched_slug}`} className="inline-flex items-center gap-1 font-bold text-[#FF5A64] pt-1">
+                          Read full ingredient guide <ArrowRight className="w-3 h-3" />
+                        </Link>
+                      )}
                     </div>
                   )}
                 </div>
               );
-            })
-          )}
-        </div>
-      )}
+            })}
+          </div>
+        )}
 
-      {/* TAB 3: ALTERNATIVE RECOMMENDATIONS */}
-      {activeTab === 'alternatives' && (
-        <div className="grid sm:grid-cols-2 gap-4">
-          {alternatives.length === 0 ? (
-            <div className="card-surface rounded-2xl p-6 text-sm text-[#3F4E48] dark:text-[#B7C7C0] sm:col-span-2">
-              This product already ranks at the top of its indexed category, or no verified higher-scoring alternatives are indexed yet.
-            </div>
-          ) : (
-            alternatives.map((alt) => (
-              <div key={alt.product_id} className="card-surface rounded-2xl p-5 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    {alt.is_homemade_alternative && (
-                      <span className="inline-block mb-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
-                        Homemade / Minimally Processed Option
-                      </span>
-                    )}
-                    <h3 className="font-bold text-base">{alt.name}</h3>
-                    <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">{alt.brand_name}</p>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xl font-extrabold text-[#064E3B] dark:text-[#34D399]">
-                      {alt.health_score ? Math.round(alt.health_score) : 'N/A'}
-                    </span>
-                    <div className="mt-1">
-                      <BandBadge band={alt.band} score={alt.health_score} />
-                    </div>
-                  </div>
-                </div>
-                <p className="text-xs font-semibold">{alt.why_better}</p>
-                <div className="text-xs text-[#3F4E48] dark:text-[#B7C7C0] space-y-1">
-                  <p><strong>Advantages:</strong> {alt.advantages.join('; ')}</p>
-                  <p><strong>Considerations:</strong> {alt.disadvantages.join('; ')}</p>
-                  {alt.verified_price_inr && <p><strong>Verified Price:</strong> ₹{alt.verified_price_inr}</p>}
-                </div>
-                {alt.barcode && (
-                  <Link
-                    to={`/product/${alt.barcode}`}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[#064E3B] dark:text-[#34D399] hover:underline"
-                  >
-                    Inspect Alternative <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
+        {/* TAB 4: WHY? / SCORE / SOURCE PROVENANCE */}
+        {activeTab === 'details' && (
+          <div className="space-y-4">
+            <ScoreGauge healthScore={score} />
+            <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-5 text-xs text-[#CFD0D7] space-y-2">
+              <p>
+                <strong className="text-[#F3F3F5]">Data source:</strong> {prov?.source_name || product.source_name}
+                {prov?.source_url && (
+                  <a href={prov.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center ml-1.5 text-[#FF5A64]">
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
                 )}
-              </div>
-            ))
-          )}
-        </div>
-      )}
+              </p>
+              <p>
+                <strong className="text-[#F3F3F5]">Last verified:</strong> {formatDateLocale(product.last_verified_at, lang)} · Rules {score?.rule_version}
+              </p>
+              <p className="text-[#8E909B]">
+                Nutrition calculations are performed deterministically from label data—never invented by AI.
+              </p>
+            </div>
+          </div>
+        )}
 
-      {/* TAB 4: COMMUNITY REVIEWS & LABEL CORRECTIONS */}
-      {activeTab === 'community' && (
-        <div className="grid md:grid-cols-2 gap-6">
-          <div className="card-surface rounded-2xl p-5 space-y-4">
-            <h2 className="text-base font-extrabold flex items-center gap-2">
-              <MessageSquare className="w-4 h-4" /> Moderated Community Notes
-            </h2>
-            {statusBanner && <p className="text-xs font-bold text-[#059669]">{statusBanner}</p>}
-            <form onSubmit={handleSubmitReview} className="space-y-2.5 text-xs">
-              <div className="flex items-center gap-2">
-                <label htmlFor="rev-rating" className="font-bold">Rating:</label>
+        {/* TAB 5: COMMUNITY REVIEWS & LABEL CORRECTIONS */}
+        {activeTab === 'community' && (
+          <div className="grid md:grid-cols-2 gap-4">
+            <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-5 space-y-3">
+              <h3 className="text-sm font-extrabold flex items-center gap-2 text-[#F3F3F5]">
+                <MessageSquare className="w-4 h-4 text-[#FF5A64]" /> Community Notes
+              </h3>
+              {statusBanner && <p className="text-xs font-bold text-[#2FBF71]">{statusBanner}</p>}
+              <form onSubmit={handleSubmitReview} className="space-y-2 text-xs">
                 <select
-                  id="rev-rating"
                   value={reviewForm.rating}
                   onChange={(e) => setReviewForm({ ...reviewForm, rating: Number(e.target.value) })}
-                  className="px-2 py-1 rounded-lg card-surface"
+                  className="px-3 py-1.5 rounded-lg bg-[#0D0D10] border border-[#3A3A44] text-[#F3F3F5]"
                 >
                   {[5, 4, 3, 2, 1].map((n) => (
-                    <option key={n} value={n} className="text-black bg-white">{n} / 5</option>
+                    <option key={n} value={n}>{n} / 5</option>
                   ))}
                 </select>
-              </div>
-              <textarea
-                rows={3}
-                value={reviewForm.comment}
-                onChange={(e) => setReviewForm({ ...reviewForm, comment: e.target.value })}
-                placeholder="Share a helpful observation about taste, packaging, or clarity (moderated before publishing)..."
-                className="w-full p-3 rounded-xl card-surface"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-[#064E3B] dark:bg-[#34D399] text-[#F8F5ED] dark:text-[#0B1613] font-bold"
-              >
-                Submit Review
-              </button>
-            </form>
-            <div className="space-y-2 pt-2">
-              {reviews.length === 0 ? (
-                <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">No approved community reviews yet.</p>
-              ) : (
-                reviews.map((r) => (
-                  <div key={r.id} className="p-3 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] text-xs">
-                    <p className="font-bold">Rating: {r.rating}/5</p>
-                    <p>{r.comment}</p>
-                  </div>
-                ))
-              )}
+                <textarea
+                  rows={3}
+                  value={reviewForm.comment}
+                  onChange={(e) => setReviewForm({ ...reviewForm, comment: e.target.value })}
+                  placeholder="Share a helpful note about this pack..."
+                  className="w-full p-3 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-[#F3F3F5]"
+                />
+                <button type="submit" className="min-h-[40px] px-4 rounded-xl bg-[#E11D2E] text-white font-bold">
+                  Submit Note
+                </button>
+              </form>
+              {reviews.map((r) => (
+                <div key={r.id} className="p-3 rounded-xl bg-[#1F1F26] text-xs text-[#CFD0D7]">
+                  <p className="font-bold text-[#F3F3F5]">Rating: {r.rating}/5</p>
+                  <p>{r.comment}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-5 space-y-3">
+              <h3 className="text-sm font-extrabold text-[#F3F3F5]">Report Label Change</h3>
+              <form onSubmit={handleSubmitCorrection} className="space-y-2.5 text-xs">
+                <textarea
+                  rows={4}
+                  value={correctionText}
+                  onChange={(e) => setCorrectionText(e.target.value)}
+                  placeholder="Did ingredients, sugar, or sodium change on a newer batch?"
+                  className="w-full p-3 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-[#F3F3F5]"
+                />
+                <button type="submit" className="min-h-[40px] px-4 rounded-xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E] font-bold text-[#F3F3F5]">
+                  Send Correction
+                </button>
+              </form>
             </div>
           </div>
-
-          <div className="card-surface rounded-2xl p-5 space-y-4">
-            <h2 className="text-base font-extrabold">Submit Label Correction</h2>
-            <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
-              Formulations change across countries and batches. Report an updated ingredient or nutrition value for admin review.
-            </p>
-            <form onSubmit={handleSubmitCorrection} className="space-y-3 text-xs">
-              <textarea
-                rows={4}
-                value={correctionText}
-                onChange={(e) => setCorrectionText(e.target.value)}
-                placeholder="Describe the updated ingredients, sugar/sodium numbers, or region variant..."
-                className="w-full p-3 rounded-xl card-surface"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl card-surface font-bold border border-[#064E3B] dark:border-[#34D399]"
-              >
-                Submit Correction
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
 
       <ShareCardModal
         open={shareOpen}
         onClose={() => setShareOpen(false)}
         product={product}
         healthScore={score}
+        servingSummary={consumedUnitSummary}
+        fitLabel={fitLabel}
+        insights={[
+          consumedNutrition?.calories != null ? `${consumedNutrition.calories} kcal in ${consumedUnitSummary}` : '',
+          watchOutPoints[0]?.text || goodPoints[0] || '',
+          servingRec?.frequency_badge || '',
+        ].filter(Boolean)}
       />
     </div>
   );

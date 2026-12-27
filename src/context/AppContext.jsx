@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api } from '../services/api';
 import { SUPPORTED_LANGUAGES, translations } from '../translations/translations';
+import { isSoundEnabled, setSoundEnabledPref } from '../utils/feedback';
+import { adjustWaterForDate, getWaterByDate } from '../utils/intakeStorage';
+import { initAppTelemetry } from '../utils/analytics';
 
 const AppContext = createContext(null);
 
@@ -25,6 +28,9 @@ export function AppProvider({ children }) {
   const [goal, setGoalState] = useState(
     () => localStorage.getItem('aahar_goal') || 'build_muscle'
   );
+  const [soundEnabled, setSoundEnabledState] = useState(() => isSoundEnabled());
+  const [todayWaterMl, setTodayWaterMl] = useState(() => getWaterByDate());
+  const [intakeVersion, setIntakeVersion] = useState(0);
 
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -65,6 +71,27 @@ export function AppProvider({ children }) {
   const setReducedMotion = useCallback((next) => {
     setReducedMotionState(Boolean(next));
     localStorage.setItem('aahar_reduced_motion', String(Boolean(next)));
+  }, []);
+
+  const setSoundEnabled = useCallback((next) => {
+    const val = Boolean(next);
+    setSoundEnabledState(val);
+    setSoundEnabledPref(val);
+  }, []);
+
+  const adjustWater = useCallback((deltaMl) => {
+    const nextVal = adjustWaterForDate(deltaMl);
+    setTodayWaterMl(nextVal);
+    setIntakeVersion((v) => v + 1);
+    return nextVal;
+  }, []);
+
+  const bumpIntakeVersion = useCallback(() => {
+    setIntakeVersion((v) => v + 1);
+  }, []);
+
+  useEffect(() => {
+    initAppTelemetry();
   }, []);
 
   // Apply unified Tandav dark theme, dir, textSize, reducedMotion to <html>
@@ -168,6 +195,12 @@ export function AppProvider({ children }) {
         setReducedMotion,
         goal,
         setGoal,
+        soundEnabled,
+        setSoundEnabled,
+        todayWaterMl,
+        adjustWater,
+        intakeVersion,
+        bumpIntakeVersion,
         user,
         setUser,
         authLoading,

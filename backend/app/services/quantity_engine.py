@@ -14,8 +14,18 @@ DAILY_LIMITS = {
 
 UNIT_TO_GRAMS = {
     "g": 1.0,
-    "ml": 1.0,  # Approx 1:1 density for aqueous beverages/dairy when specific gravity unavailable
-    "tsp": 5.0, # Standard metric teaspoon ~5 g/ml
+    "ml": 1.0,      # Approx 1:1 density for aqueous beverages/dairy when specific gravity unavailable
+    "tsp": 5.0,     # Standard metric teaspoon ~5 g/ml
+    "tbsp": 15.0,   # Standard tablespoon ~15 g/ml
+    "piece": 25.0,
+    "biscuit": 10.0,
+    "slice": 30.0,
+    "roti": 40.0,
+    "katori": 150.0,
+    "bowl": 250.0,
+    "glass": 250.0,
+    "cup": 240.0,
+    "plate": 350.0,
 }
 
 
@@ -230,6 +240,8 @@ def compute_quantity_guidance(
     default_serving = serving_size_g or 30.0
     if unit == "serving":
         grams = (amount or 1.0) * default_serving
+    elif unit == "packet":
+        grams = (amount or 1.0) * (max(default_serving, 50.0))
     elif unit in UNIT_TO_GRAMS:
         grams = (amount if amount is not None else default_serving) * UNIT_TO_GRAMS[unit]
     else:

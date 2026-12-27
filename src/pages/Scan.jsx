@@ -7,6 +7,7 @@ import {
   Flashlight,
   Keyboard,
   Loader2,
+  Mic,
   RefreshCw,
   Search,
   SwitchCamera,
@@ -14,6 +15,17 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { decodeBarcodeFromFile, decodeVideoFrame } from '../utils/barcodeDecoder';
+import { playFeedbackSound, triggerHaptic } from '../utils/feedback';
+import { trackEvent } from '../utils/analytics';
+
+const SCAN_STATE_META = {
+  ready: { label: 'Ready to scan', tone: 'bg-[#1F1F26] border-[#2C2C34] text-[#CFD0D7]' },
+  scanning: { label: 'Scanning', tone: 'bg-[#2A1216] border-[#E11D2E]/60 text-[#FF5A64]' },
+  recognizing: { label: 'Recognizing food...', tone: 'bg-amber-950/50 border-[#F2B33D]/60 text-[#F2B33D]' },
+  detected: { label: 'Food detected', tone: 'bg-emerald-950/50 border-[#2FBF71]/60 text-[#2FBF71]' },
+  low_confidence: { label: 'Low-confidence detection', tone: 'bg-amber-950/50 border-[#F2B33D]/60 text-[#F2B33D]' },
+  unable: { label: 'Unable to identify', tone: 'bg-[#2A1216] border-[#F0444F] text-[#FF5A64]' },
+};
 
 export default function Scan() {
   const navigate = useNavigate();
@@ -30,6 +42,7 @@ export default function Scan() {
   const [torchSupported, setTorchSupported] = useState(false);
   const [uploadError, setUploadError] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [scanStage, setScanStage] = useState('ready'); // ready | scanning | recognizing | detected | low_confidence | unable
 
   const videoRef = useRef(null);
   const workCanvasRef = useRef(null);
@@ -75,8 +88,10 @@ export default function Scan() {
       setCameraError(null);
       setCameraErrorDetail('');
       setCameraReady(false);
+      setScanStage('ready');
       setStatusText('Opening camera...');
       detectedRef.current = false;
+      trackEvent('scan_started', { method: 'camera' });
 
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
         const msg =
@@ -138,6 +153,8 @@ export default function Scan() {
       if (!stream) {
         const rawMsg = String(lastErr?.name ? `${lastErr.name}: ${lastErr.message || ''}` : lastErr || 'Camera unavailable');
         setCameraErrorDetail(rawMsg.trim());
+        setScanStage('unable');
+        trackEvent('scan_failed', { reason: 'camera_unavailable' });
         if (/NotAllowed|Permission/i.test(rawMsg)) {
           setCameraError(
             'Camera permission was denied. Allow camera access in your browser site settings, or tap Take Barcode Photo below.'
@@ -180,7 +197,9 @@ export default function Scan() {
       }
 
       setCameraReady(true);
+      setScanStage('scanning');
       setStatusText(t('scanInstruction'));
+      playFeedbackSound('scan_start');
 
       // Inspect track capabilities (continuous focus + flashlight) & populate camera list without opening extra streams
       const [track] = stream.getVideoTracks();
@@ -220,8 +239,11 @@ export default function Scan() {
           tick += 1;
           if (code && !detectedRef.current && requestIdRef.current === myReqId) {
             detectedRef.current = true;
-            setStatusText(`Barcode detected (${code}). Loading analysis...`);
-            if (navigator.vibrate) navigator.vibrate(60);
+            setScanStage('detected');
+            setStatusText(`Food detected (${code}). Loading details...`);
+            playFeedbackSound('identified');
+            triggerHaptic(60);
+            trackEvent('scan_completed', { method: 'camera' });
             stopCamera();
             navigate(`/product/${encodeURIComponent(code)}?method=camera`);
             return;
@@ -277,7 +299,8 @@ export default function Scan() {
 
     setUploadError(null);
     setUploading(true);
-    setStatusText('Reading barcode from photo...');
+    setScanStage('recognizing');
+    setStatusText('Reading your food barcode...');
     stopCamera();
 
     try {
@@ -285,15 +308,22 @@ export default function Scan() {
         setStatusText(msg)
       );
       if (decodedText) {
-        setStatusText(`Barcode found (${decodedText}). Opening analysis...`);
+        setScanStage('detected');
+        setStatusText(`Food detected (${decodedText}). Loading details...`);
+        playFeedbackSound('identified');
+        triggerHaptic(50);
+        trackEvent('scan_completed', { method: 'photo' });
         navigate(`/product/${encodeURIComponent(decodedText)}?method=upload`);
         return;
       }
+      setScanStage('low_confidence');
+      trackEvent('scan_failed', { reason: 'no_barcode_in_photo' });
       setUploadError(
-        'Could not detect a barcode in that photo. Take a closer, sharp photo of the bars & numbers, or enter the digits in Manual / Search.'
+        'Could not detect a clear barcode in that photo. Try moving closer in brighter light, or type the digits in Manual / Search.'
       );
-      setStatusText('Try another photo or use Manual / Search');
+      setStatusText('Unable to read photo — try closer shot or manual search');
     } catch {
+      setScanStage('unable');
       setUploadError(
         'Could not read that image file. Try a clear JPEG or PNG photo, or enter the barcode digits manually.'
       );
@@ -323,33 +353,37 @@ export default function Scan() {
         className="fixed -left-[9999px] top-0 w-[1400px] h-[1400px] pointer-events-none opacity-0"
       />
 
-      <div className="w-full max-w-lg rounded-3xl bg-[#0B1613] text-[#F8F5ED] border border-[#34D399]/25 p-4 sm:p-6 shadow-2xl space-y-4">
+      <div className="w-full max-w-lg rounded-3xl bg-[#17171C] text-[#F3F3F5] border border-[#2C2C34] p-4 sm:p-6 shadow-2xl space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-[#D4AF77]">
-              Aahar_Netra Scanner
-            </p>
-            <h1 className="text-lg sm:text-xl font-extrabold">Scan Barcode or Search</h1>
+            <span
+              className={`inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full border mb-1 ${
+                (SCAN_STATE_META[scanStage] || SCAN_STATE_META.ready).tone
+              }`}
+            >
+              {(SCAN_STATE_META[scanStage] || SCAN_STATE_META.ready).label}
+            </span>
+            <h1 className="text-lg sm:text-xl font-extrabold">Scan Food Pack or Barcode</h1>
           </div>
           <Link
             to="/scan-label"
-            className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-full bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30 hover:bg-[#34D399]/25 transition"
+            className="min-h-[40px] inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-full bg-[#1F1F26] text-[#CFD0D7] border border-[#2C2C34] hover:border-[#E11D2E] transition"
           >
-            <FileText className="w-3.5 h-3.5" />
-            Label OCR
+            <FileText className="w-3.5 h-3.5 text-[#FF5A64]" />
+            Label Photo
           </Link>
         </div>
 
         {/* Mode Tabs */}
-        <div className="grid grid-cols-2 bg-white/5 p-1 rounded-2xl border border-white/10" role="tablist">
+        <div className="grid grid-cols-2 bg-[#0D0D10] p-1 rounded-2xl border border-[#2C2C34]" role="tablist">
           <button
             role="tab"
             aria-selected={activeTab === 'camera'}
             onClick={() => setActiveTab('camera')}
-            className={`min-h-[42px] inline-flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-xl transition ${
+            className={`min-h-[44px] inline-flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-xl transition ${
               activeTab === 'camera'
-                ? 'bg-[#34D399] text-[#0B1613]'
-                : 'text-[#B7C7C0] hover:text-white'
+                ? 'bg-[#E11D2E] text-white'
+                : 'text-[#B4B6C0] hover:text-white'
             }`}
           >
             <Camera className="w-4 h-4" />
@@ -359,20 +393,20 @@ export default function Scan() {
             role="tab"
             aria-selected={activeTab === 'manual'}
             onClick={() => setActiveTab('manual')}
-            className={`min-h-[42px] inline-flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-xl transition ${
+            className={`min-h-[44px] inline-flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-xl transition ${
               activeTab === 'manual'
-                ? 'bg-[#34D399] text-[#0B1613]'
-                : 'text-[#B7C7C0] hover:text-white'
+                ? 'bg-[#E11D2E] text-white'
+                : 'text-[#B4B6C0] hover:text-white'
             }`}
           >
             <Keyboard className="w-4 h-4" />
-            Manual / Search
+            Type / Voice
           </button>
         </div>
 
         {activeTab === 'camera' && (
           <div className="space-y-3.5">
-            <div className="relative w-full h-56 sm:h-68 bg-black rounded-2xl border-2 border-[#34D399]/40 overflow-hidden flex items-center justify-center">
+            <div className="relative w-full h-56 sm:h-68 bg-black rounded-2xl border-2 border-[#2C2C34] overflow-hidden flex items-center justify-center">
               <video
                 ref={videoRef}
                 autoPlay
@@ -382,8 +416,8 @@ export default function Scan() {
               />
 
               {!cameraReady && !cameraError && (
-                <div className="absolute inset-0 bg-[#0B1613]/80 flex flex-col items-center justify-center gap-2 text-xs text-[#B7C7C0]">
-                  <Loader2 className="w-6 h-6 animate-spin text-[#34D399]" />
+                <div className="absolute inset-0 bg-[#0D0D10]/85 flex flex-col items-center justify-center gap-2 text-xs text-[#B4B6C0]">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#E11D2E]" />
                   <span>Starting camera...</span>
                 </div>
               )}
@@ -391,27 +425,27 @@ export default function Scan() {
               {cameraReady && !cameraError && !reducedMotion && (
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 h-28 border-2 border-[#34D399]/70 rounded-xl"
+                  className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 h-28 border-2 border-[#F3F3F5]/75 rounded-xl"
                 >
-                  <div className="h-0.5 bg-[#E88B2E] shadow-[0_0_12px_#E88B2E] animate-pulse mt-12" />
+                  <div className="h-0.5 bg-[#E11D2E] animate-pulse mt-12" />
                 </div>
               )}
 
               {cameraError && (
                 <div
                   role="alert"
-                  className="absolute inset-0 bg-[#0B1613]/95 p-4 flex flex-col items-center justify-center text-center gap-2.5"
+                  className="absolute inset-0 bg-[#0D0D10]/95 p-4 flex flex-col items-center justify-center text-center gap-2.5"
                 >
-                  <AlertCircle className="w-7 h-7 text-amber-400" />
-                  <p className="text-xs text-[#F8F5ED] max-w-xs leading-relaxed">{cameraError}</p>
+                  <AlertCircle className="w-7 h-7 text-[#F2B33D]" />
+                  <p className="text-xs text-[#F3F3F5] max-w-xs leading-relaxed">{cameraError}</p>
                   {cameraErrorDetail && (
-                    <p className="text-[10px] text-slate-400 max-w-xs truncate">
+                    <p className="text-[10px] text-[#8E909B] max-w-xs truncate">
                       {cameraErrorDetail}
                     </p>
                   )}
                   <button
                     onClick={() => startCamera(cameraIdx)}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 bg-[#34D399] text-[#0B1613] text-xs font-bold px-4 py-2 rounded-xl"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 bg-[#E11D2E] text-white text-xs font-bold px-4 py-2 rounded-xl"
                   >
                     <RefreshCw className="w-3.5 h-3.5" /> Retry Camera
                   </button>
@@ -420,8 +454,8 @@ export default function Scan() {
             </div>
 
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span role="status" className="text-[#34D399] font-medium flex items-center gap-1.5">
-                {uploading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span role="status" className="text-[#CFD0D7] font-medium flex items-center gap-1.5">
+                {uploading && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FF5A64]" />}
                 <span>{statusText}</span>
               </span>
               <div className="flex items-center gap-2">
@@ -431,8 +465,8 @@ export default function Scan() {
                     aria-label="Toggle flashlight"
                     className={`p-2 rounded-xl border ${
                       torchOn
-                        ? 'bg-amber-400 text-black border-amber-300'
-                        : 'bg-white/10 text-white border-white/15'
+                        ? 'bg-[#F2B33D] text-[#0D0D10] border-[#F2B33D]'
+                        : 'bg-[#1F1F26] text-[#F3F3F5] border-[#2C2C34]'
                     }`}
                   >
                     <Flashlight className="w-4 h-4" />
@@ -442,7 +476,7 @@ export default function Scan() {
                   <button
                     onClick={handleSwitchCamera}
                     aria-label="Switch camera"
-                    className="p-2 rounded-xl bg-white/10 text-white border border-white/15"
+                    className="p-2 rounded-xl bg-[#1F1F26] text-[#F3F3F5] border border-[#2C2C34]"
                   >
                     <SwitchCamera className="w-4 h-4" />
                   </button>
@@ -451,20 +485,20 @@ export default function Scan() {
             </div>
 
             {uploadError && (
-              <div role="alert" className="text-xs text-amber-300 bg-amber-950/50 border border-amber-500/30 rounded-xl p-3 space-y-2">
+              <div role="alert" className="text-xs text-[#FF5A64] bg-[#2A1216] border border-[#F0444F] rounded-xl p-3 space-y-2">
                 <p>{uploadError}</p>
               </div>
             )}
 
             {/* Native Phone Camera capture + Gallery Photo Upload */}
-            <div className="pt-2.5 border-t border-white/10 flex flex-wrap items-center gap-2.5">
-              <label className="flex-1 min-w-[140px] min-h-[44px] cursor-pointer inline-flex items-center justify-center gap-2 text-xs font-bold text-[#0B1613] bg-[#34D399] hover:bg-emerald-400 px-3.5 py-2.5 rounded-xl transition">
+            <div className="pt-2.5 border-t border-[#2C2C34] flex flex-wrap items-center gap-2.5">
+              <label className="flex-1 min-w-[140px] min-h-[48px] cursor-pointer inline-flex items-center justify-center gap-2 text-xs font-bold text-white bg-[#E11D2E] hover:bg-[#c81828] px-3.5 py-2.5 rounded-xl transition">
                 {uploading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
                   <Camera className="w-4 h-4" />
                 )}
-                <span>{uploading ? 'Decoding...' : 'Take Photo'}</span>
+                <span>{uploading ? 'Reading...' : 'Take Photo'}</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -475,7 +509,7 @@ export default function Scan() {
                 />
               </label>
 
-              <label className="flex-1 min-w-[140px] min-h-[44px] cursor-pointer inline-flex items-center justify-center gap-2 text-xs font-bold text-white bg-white/10 hover:bg-white/15 border border-white/15 px-3.5 py-2.5 rounded-xl transition">
+              <label className="flex-1 min-w-[140px] min-h-[48px] cursor-pointer inline-flex items-center justify-center gap-2 text-xs font-bold text-[#F3F3F5] bg-[#1F1F26] hover:bg-[#272730] border border-[#2C2C34] px-3.5 py-2.5 rounded-xl transition">
                 <Upload className="w-4 h-4" />
                 <span>Upload Photo</span>
                 <input
@@ -489,8 +523,8 @@ export default function Scan() {
             </div>
 
             <div className="flex items-center justify-between text-xs pt-1">
-              <span className="text-[11px] text-[#B7C7C0]">Hold barcode 15–20 cm away in bright light</span>
-              <Link to="/scan-label" className="font-bold text-[#D4AF77] hover:underline shrink-0">
+              <span className="text-[11px] text-[#B4B6C0]">Hold barcode 15–20 cm away in good light</span>
+              <Link to="/scan-label" className="font-bold text-[#FF5A64] hover:underline shrink-0">
                 Scan Label →
               </Link>
             </div>
@@ -500,28 +534,48 @@ export default function Scan() {
         {activeTab === 'manual' && (
           <form onSubmit={handleManualSubmit} className="space-y-4 py-2">
             <div>
-              <label htmlFor="manual-barcode-input" className="block text-xs font-bold text-[#B7C7C0] mb-2">
-                Barcode Number or Product / Brand Name
+              <label htmlFor="manual-barcode-input" className="block text-xs font-bold text-[#B4B6C0] mb-2">
+                Barcode Number or Food Name
               </label>
-              <input
-                id="manual-barcode-input"
-                type="text"
-                placeholder="e.g. 8901058851755 or Nutella"
-                value={manualBarcode}
-                onChange={(e) => setManualBarcode(e.target.value)}
-                className="w-full min-h-[46px] bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#34D399]"
-              />
+              <div className="flex gap-2">
+                <input
+                  id="manual-barcode-input"
+                  type="text"
+                  placeholder="e.g. 8901058851755 or Maggi"
+                  value={manualBarcode}
+                  onChange={(e) => setManualBarcode(e.target.value)}
+                  className="flex-1 min-h-[48px] bg-[#0D0D10] border border-[#3A3A44] rounded-xl px-4 py-3 text-sm text-[#F3F3F5] placeholder:text-[#8E909B] focus:outline-none focus:border-[#E11D2E]"
+                />
+                <button
+                  type="button"
+                  aria-label="Speak food name"
+                  onClick={() => {
+                    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                    if (!SR) return;
+                    const rec = new SR();
+                    rec.lang = 'en-IN';
+                    rec.onresult = (ev) => {
+                      const spoken = ev.results?.[0]?.[0]?.transcript;
+                      if (spoken) setManualBarcode(spoken);
+                    };
+                    rec.start();
+                  }}
+                  className="min-w-[48px] min-h-[48px] rounded-xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E] flex items-center justify-center text-[#FF5A64]"
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
+              </div>
             </div>
             <button
               type="submit"
-              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 bg-[#34D399] hover:bg-emerald-400 text-[#0B1613] font-extrabold py-3 rounded-xl transition text-sm"
+              className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 bg-[#E11D2E] hover:bg-[#c81828] text-white font-extrabold py-3 rounded-xl transition text-sm"
             >
               <Search className="w-4 h-4" />
-              Analyze Product
+              Check Food
             </button>
 
             <div className="pt-2">
-              <p className="text-[11px] text-[#B7C7C0] mb-2">Quick Verified Samples:</p>
+              <p className="text-[11px] text-[#B4B6C0] mb-2">Quick Verified Samples:</p>
               <div className="flex flex-wrap gap-2">
                 {[
                   ['8901058851755', 'Masala Noodles'],
@@ -533,7 +587,7 @@ export default function Scan() {
                     key={code}
                     type="button"
                     onClick={() => navigate(`/product/${code}?method=manual`)}
-                    className="min-h-[36px] text-xs bg-white/10 hover:bg-white/15 px-3 py-1.5 rounded-full"
+                    className="min-h-[38px] text-xs bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E] px-3 py-1.5 rounded-full text-[#CFD0D7]"
                   >
                     {label}
                   </button>

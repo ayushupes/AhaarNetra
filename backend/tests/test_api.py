@@ -23,6 +23,14 @@ def test_barcode_lookup_seeded_and_not_found(client):
     assert qty["serving_recommendation"]["recommended_serving_text"]
     assert any(f["severity"] == "danger" and f["key"] == "sodium" for f in qty["nutrient_flags"])
 
+    # Human-friendly quantity units (katori, roti, packet)
+    katori_res = client.post(
+        "/api/v1/quantity/calculate",
+        json={"barcode": "8901058851755", "amount": 1, "unit": "katori"},
+    )
+    assert katori_res.status_code == 200
+    assert katori_res.json()["equivalent_grams_or_ml"] == 150.0
+
     # Mock external adapters returning None to test unknown barcode handling without external network
     with patch("app.api.v1.products.retrieve_or_fetch_product", new=AsyncMock(return_value=None)):
         r404 = client.get("/api/v1/products/barcode/9999999999999")

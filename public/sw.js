@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aahar-netra-v3';
+const CACHE_NAME = 'aahar-netra-v4';
 const PUBLIC_SHELL = ['/', '/index.html', '/favicon.svg', '/trinetra-tandav-logo.jpg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

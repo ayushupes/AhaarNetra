@@ -19,12 +19,11 @@ export function ScoreGauge({ healthScore }) {
   const pct = score !== null && score !== undefined ? Math.max(0, Math.min(100, score)) : 0;
   const dashOffset = circumference - (pct / 100) * circumference;
 
-  let strokeColor = '#94A3B8';
+  let strokeColor = '#8E909B';
   if (score !== null && score !== undefined) {
-    if (score >= 80) strokeColor = '#10B981';
-    else if (score >= 60) strokeColor = '#34D399';
-    else if (score >= 40) strokeColor = '#F59E0B';
-    else strokeColor = '#EF4444';
+    if (score >= 70) strokeColor = '#2FBF71';
+    else if (score >= 45) strokeColor = '#F2B33D';
+    else strokeColor = '#F0444F';
   }
 
   return (
@@ -40,8 +39,7 @@ export function ScoreGauge({ healthScore }) {
             cy="50"
             r={radius}
             fill="none"
-            stroke="currentColor"
-            className="text-black/10 dark:text-white/10"
+            stroke="#2C2C34"
             strokeWidth="9"
           />
           {sufficient && (
@@ -62,15 +60,15 @@ export function ScoreGauge({ healthScore }) {
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
           {sufficient ? (
             <>
-              <span className="text-2xl font-extrabold text-[#0B1613] dark:text-[#F8F5ED]">
+              <span className="text-2xl font-extrabold text-[#F3F3F5]">
                 {Math.round(score)}
               </span>
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#3F4E48] dark:text-[#B7C7C0]">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#B4B6C0]">
                 / 100
               </span>
             </>
           ) : (
-            <HelpCircle className="w-7 h-7 text-slate-400" aria-hidden="true" />
+            <HelpCircle className="w-7 h-7 text-[#8E909B]" aria-hidden="true" />
           )}
         </div>
       </div>
@@ -78,16 +76,16 @@ export function ScoreGauge({ healthScore }) {
       <div className="flex-1 space-y-2 text-center sm:text-left">
         <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
           <BandBadge band={band} score={score} />
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-black/5 dark:bg-white/10 text-[#3F4E48] dark:text-[#B7C7C0]">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#059669] dark:text-[#34D399]" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-[#1F1F26] border border-[#2C2C34] text-[#CFD0D7]">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#2FBF71]" aria-hidden="true" />
             Data Confidence: <strong className="capitalize">{confLabel}</strong> ({confScore}%)
           </span>
-          <span className="text-[11px] font-mono text-[#3F4E48] dark:text-[#B7C7C0]">
+          <span className="text-[11px] font-mono text-[#8E909B]">
             Rules {ruleVersion}
           </span>
         </div>
 
-        <p className="text-xs leading-relaxed text-[#3F4E48] dark:text-[#B7C7C0]">
+        <p className="text-xs leading-relaxed text-[#B4B6C0]">
           {disclaimer}
         </p>
       </div>

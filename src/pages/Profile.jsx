@@ -1,11 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Download, Heart, History, LogOut, Settings as SettingsIcon, Trash2, User } from 'lucide-react';
+import {
+  Activity,
+  BookOpen,
+  ChevronRight,
+  Download,
+  GitCompare,
+  Heart,
+  History,
+  LogOut,
+  Settings as SettingsIcon,
+  Stethoscope,
+  Trash2,
+  User,
+} from 'lucide-react';
 import { api } from '../services/api';
 import { useApp } from '../context/AppContext';
 
 export default function Profile() {
-  const { user, refreshMe, logout } = useApp();
+  const { user, goal, setGoal, refreshMe, logout } = useApp();
   const navigate = useNavigate();
 
   const [form, setForm] = useState({
@@ -41,31 +54,6 @@ export default function Profile() {
     });
   }, [user]);
 
-  if (!user) {
-    return (
-      <div className="max-w-lg mx-auto px-4 py-14 text-center">
-        <div className="card-surface rounded-3xl p-8 space-y-4">
-          <User className="w-10 h-10 text-[#064E3B] dark:text-[#34D399] mx-auto" />
-          <h1 className="text-xl font-extrabold">Your Aahar_Netra Profile</h1>
-          <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
-            Sign in to customize allergy alerts, dietary preferences, and manage your data.
-          </p>
-          <div className="flex justify-center gap-3">
-            <Link
-              to="/auth"
-              className="px-5 py-2.5 rounded-xl bg-[#064E3B] dark:bg-[#34D399] text-[#F8F5ED] dark:text-[#0B1613] text-xs font-bold"
-            >
-              Sign In / Register
-            </Link>
-            <Link to="/settings" className="px-5 py-2.5 rounded-xl card-surface text-xs font-bold">
-              App Settings
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const handleSave = async (e) => {
     e.preventDefault();
     setStatusMsg('');
@@ -74,6 +62,8 @@ export default function Profile() {
         full_name: form.full_name,
         preferences: {
           age_group: form.age_group,
+          weight_goal: goal,
+          fitness_goals: [goal],
           is_vegetarian: form.is_vegetarian,
           is_vegan: form.is_vegan,
           lactose_intolerant: form.lactose_intolerant,
@@ -110,154 +100,215 @@ export default function Profile() {
     navigate('/');
   };
 
+  const quickHubLinks = [
+    { to: '/tracker', label: 'Daily Progress & Log', icon: Activity },
+    { to: '/health-help', label: 'Health Help (Doctor & Care Guide)', icon: Stethoscope },
+    { to: '/favorites', label: 'Saved Foods', icon: Heart },
+    { to: '/history', label: 'Scan History', icon: History },
+    { to: '/compare', label: 'Compare Foods', icon: GitCompare },
+    { to: '/knowledge', label: 'Ingredient Guide', icon: BookOpen },
+    { to: '/settings', label: 'Settings (Sound, Language, Size)', icon: SettingsIcon },
+  ];
+
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold">{user.full_name}</h1>
-          <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
-            {user.email} • Role: <strong className="uppercase">{user.role}</strong>
-          </p>
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      {/* Header */}
+      <div className="rounded-3xl bg-[#17171C] border border-[#2C2C34] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-12 h-12 rounded-2xl bg-[#2A1216] border border-[#E11D2E] flex items-center justify-center text-[#FF5A64]">
+            <User className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#F3F3F5]">
+              {user ? user.full_name : 'You · Personal Hub'}
+            </h1>
+            <p className="text-xs text-[#B4B6C0]">
+              {user ? user.email : 'Guest mode — your goal & daily log stay on this device.'}
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap gap-2 text-xs">
-          <Link to="/history" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl card-surface font-bold">
-            <History className="w-3.5 h-3.5" /> History
-          </Link>
-          <Link to="/favorites" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl card-surface font-bold">
-            <Heart className="w-3.5 h-3.5" /> Favorites
-          </Link>
-          <Link to="/settings" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl card-surface font-bold">
-            <SettingsIcon className="w-3.5 h-3.5" /> Settings
-          </Link>
-          <button
-            onClick={() => {
-              logout();
-              navigate('/');
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl card-surface font-bold text-red-600 dark:text-red-400"
-          >
-            <LogOut className="w-3.5 h-3.5" /> Sign Out
-          </button>
+        <div className="flex flex-wrap gap-2">
+          {user ? (
+            <button
+              onClick={() => {
+                logout();
+                navigate('/');
+              }}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E] text-xs font-bold text-[#FF5A64]"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Sign Out
+            </button>
+          ) : (
+            <Link
+              to="/auth"
+              className="min-h-[44px] inline-flex items-center px-5 rounded-xl bg-[#E11D2E] text-white text-xs font-bold"
+            >
+              Sign In / Sync Account
+            </Link>
+          )}
         </div>
       </div>
 
-      <form onSubmit={handleSave} className="card-surface rounded-3xl p-6 space-y-5">
-        <h2 className="text-base font-extrabold">Personalized Dietary & Health Considerations</h2>
-        {statusMsg && <p className="text-xs font-bold text-[#059669]">{statusMsg}</p>}
-
-        <div className="grid sm:grid-cols-2 gap-4 text-xs">
-          <div>
-            <label className="block font-bold mb-1" htmlFor="prof-name">Full Name</label>
-            <input
-              id="prof-name"
-              value={form.full_name}
-              onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-              className="w-full px-3 py-2.5 rounded-xl card-surface text-sm"
-            />
-          </div>
-          <div>
-            <label className="block font-bold mb-1" htmlFor="prof-age">Age Group</label>
-            <select
-              id="prof-age"
-              value={form.age_group}
-              onChange={(e) => setForm({ ...form, age_group: e.target.value })}
-              className="w-full px-3 py-2.5 rounded-xl card-surface text-sm"
-            >
-              {['Under 18', '18-35', '36-55', '56+'].map((g) => (
-                <option key={g} value={g} className="text-black bg-white">{g}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="grid sm:grid-cols-3 gap-2.5 text-xs font-semibold">
+      {/* Quick Goal Picker */}
+      <section className="rounded-3xl bg-[#17171C] border border-[#2C2C34] p-5 space-y-3">
+        <h2 className="text-sm font-extrabold text-[#F3F3F5]">Your current goal</h2>
+        <div className="grid grid-cols-3 gap-2.5">
           {[
-            ['is_vegetarian', 'Vegetarian'],
-            ['is_vegan', 'Vegan'],
-            ['lactose_intolerant', 'Lactose Intolerant'],
-            ['gluten_restricted', 'Gluten Restricted'],
-            ['sugar_reduction', 'Sugar Reduction'],
-            ['sodium_reduction', 'Sodium Reduction'],
-          ].map(([k, lbl]) => (
-            <label key={k} className="flex items-center gap-2 p-3 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form[k]}
-                onChange={(e) => setForm({ ...form, [k]: e.target.checked })}
-              />
-              <span>{lbl}</span>
-            </label>
+            ['lose_fat', 'Lose fat'],
+            ['build_muscle', 'Build muscle'],
+            ['stay_healthy', 'Stay healthy'],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setGoal(id)}
+              className={`min-h-[48px] rounded-xl px-3 text-xs sm:text-sm font-bold border transition ${
+                goal === id
+                  ? 'bg-[#2A1216] border-[#E11D2E] text-[#F3F3F5]'
+                  : 'bg-[#1F1F26] border-[#2C2C34] text-[#CFD0D7]'
+              }`}
+            >
+              {label}
+            </button>
           ))}
         </div>
+      </section>
 
-        <div className="grid sm:grid-cols-2 gap-4 text-xs">
-          <div>
-            <label className="block font-bold mb-1" htmlFor="prof-allergies">Allergies (comma-separated)</label>
-            <input
-              id="prof-allergies"
-              value={form.allergies}
-              onChange={(e) => setForm({ ...form, allergies: e.target.value })}
-              placeholder="e.g. Peanuts, Soy"
-              className="w-full px-3 py-2.5 rounded-xl card-surface text-sm"
-            />
-          </div>
-          <div>
-            <label className="block font-bold mb-1" htmlFor="prof-health">Declared Health Considerations</label>
-            <input
-              id="prof-health"
-              value={form.health_considerations}
-              onChange={(e) => setForm({ ...form, health_considerations: e.target.value })}
-              placeholder="e.g. Blood pressure awareness"
-              className="w-full px-3 py-2.5 rounded-xl card-surface text-sm"
-            />
-          </div>
-        </div>
-
-        <label className="flex items-start gap-2 text-xs p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={form.health_consent_given}
-            onChange={(e) => setForm({ ...form, health_consent_given: e.target.checked })}
-            className="mt-0.5"
-          />
-          <span>
-            Explicit Consent: I allow Aahar_Netra to store my sensitive allergy/health preferences
-            to display personalized warnings alongside general product analysis.
-          </span>
-        </label>
-
-        <button
-          type="submit"
-          className="px-6 py-2.5 rounded-xl bg-[#064E3B] dark:bg-[#34D399] text-[#F8F5ED] dark:text-[#0B1613] font-bold text-sm"
-        >
-          Save Preferences
-        </button>
-      </form>
-
-      {/* Privacy & Data Rights */}
-      <div className="card-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="text-xs space-y-0.5">
-          <p className="font-extrabold">Your Data Rights (DPDP / GDPR Ready)</p>
-          <p className="text-[#3F4E48] dark:text-[#B7C7C0]">
-            Export a full JSON copy of your records or permanently delete your account.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={handleExport}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl card-surface text-xs font-bold"
+      {/* Hub Navigation List */}
+      <section className="rounded-3xl bg-[#17171C] border border-[#2C2C34] divide-y divide-[#2C2C34] overflow-hidden">
+        {quickHubLinks.map(({ to, label, icon: Icon }) => (
+          <Link
+            key={to}
+            to={to}
+            className="min-h-[56px] px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[#1F1F26] transition"
           >
-            <Download className="w-3.5 h-3.5" /> Export JSON
-          </button>
-          <button
-            onClick={handleDeleteAccount}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-bold"
-          >
-            <Trash2 className="w-3.5 h-3.5" /> Delete Account
-          </button>
-        </div>
-      </div>
+            <span className="flex items-center gap-3 text-sm font-bold text-[#F3F3F5]">
+              <Icon className="w-4 h-4 text-[#FF5A64] shrink-0" />
+              <span>{label}</span>
+            </span>
+            <ChevronRight className="w-4 h-4 text-[#8E909B]" />
+          </Link>
+        ))}
+      </section>
+
+      {/* Signed-in Personalized Dietary & Data Controls */}
+      {user && (
+        <>
+          <form onSubmit={handleSave} className="rounded-3xl bg-[#17171C] border border-[#2C2C34] p-6 space-y-5">
+            <h2 className="text-base font-extrabold text-[#F3F3F5]">Dietary &amp; Allergy Preferences</h2>
+            {statusMsg && <p className="text-xs font-bold text-[#2FBF71]">{statusMsg}</p>}
+
+            <div className="grid sm:grid-cols-2 gap-4 text-xs">
+              <div>
+                <label className="block font-bold mb-1 text-[#CFD0D7]" htmlFor="prof-name">Full Name</label>
+                <input
+                  id="prof-name"
+                  value={form.full_name}
+                  onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-sm text-[#F3F3F5]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1 text-[#CFD0D7]" htmlFor="prof-age">Age Group</label>
+                <select
+                  id="prof-age"
+                  value={form.age_group}
+                  onChange={(e) => setForm({ ...form, age_group: e.target.value })}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-sm text-[#F3F3F5]"
+                >
+                  {['Under 18', '18-35', '36-55', '56+'].map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-2.5 text-xs font-semibold text-[#CFD0D7]">
+              {[
+                ['is_vegetarian', 'Vegetarian'],
+                ['is_vegan', 'Vegan'],
+                ['lactose_intolerant', 'Lactose Intolerant'],
+                ['gluten_restricted', 'Gluten Restricted'],
+                ['sugar_reduction', 'Watch Sugar'],
+                ['sodium_reduction', 'Watch Sodium'],
+              ].map(([k, lbl]) => (
+                <label key={k} className="flex items-center gap-2 p-3 rounded-xl bg-[#1F1F26] border border-[#2C2C34] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form[k]}
+                    onChange={(e) => setForm({ ...form, [k]: e.target.checked })}
+                  />
+                  <span>{lbl}</span>
+                </label>
+              ))}
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4 text-xs">
+              <div>
+                <label className="block font-bold mb-1 text-[#CFD0D7]" htmlFor="prof-allergies">Allergies</label>
+                <input
+                  id="prof-allergies"
+                  value={form.allergies}
+                  onChange={(e) => setForm({ ...form, allergies: e.target.value })}
+                  placeholder="e.g. Peanuts, Soy"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-sm text-[#F3F3F5]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1 text-[#CFD0D7]" htmlFor="prof-health">Health Notes</label>
+                <input
+                  id="prof-health"
+                  value={form.health_considerations}
+                  onChange={(e) => setForm({ ...form, health_considerations: e.target.value })}
+                  placeholder="e.g. Blood pressure"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-sm text-[#F3F3F5]"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2 text-xs p-3 rounded-xl bg-[#1F1F26] border border-[#2C2C34] cursor-pointer text-[#CFD0D7]">
+              <input
+                type="checkbox"
+                checked={form.health_consent_given}
+                onChange={(e) => setForm({ ...form, health_consent_given: e.target.checked })}
+                className="mt-0.5"
+              />
+              <span>
+                Allow AaharNetra to store my dietary/allergy preferences for personalized food checks.
+              </span>
+            </label>
+
+            <button
+              type="submit"
+              className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#E11D2E] hover:bg-[#c81828] text-white font-bold text-sm"
+            >
+              Save Preferences
+            </button>
+          </form>
+
+          <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="text-xs space-y-0.5">
+              <p className="font-extrabold text-[#F3F3F5]">Your Data Controls</p>
+              <p className="text-[#B4B6C0]">Export your JSON data or permanently delete your account.</p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={handleExport}
+                className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1F1F26] border border-[#2C2C34] text-xs font-bold"
+              >
+                <Download className="w-3.5 h-3.5" /> Export JSON
+              </button>
+              <button
+                onClick={handleDeleteAccount}
+                className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2A1216] border border-[#F0444F] text-[#FF5A64] text-xs font-bold"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete Account
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

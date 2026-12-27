@@ -24,6 +24,7 @@ const Profile = lazy(() => import('./pages/Profile'));
 const Settings = lazy(() => import('./pages/Settings'));
 const About = lazy(() => import('./pages/About'));
 const Admin = lazy(() => import('./pages/Admin'));
+const HealthHelp = lazy(() => import('./pages/HealthHelp'));
 const PrivacyPolicy = lazy(() => import('./pages/Legal').then((m) => ({ default: m.PrivacyPolicy })));
 const TermsDisclaimers = lazy(() => import('./pages/Legal').then((m) => ({ default: m.TermsDisclaimers })));
 
@@ -59,11 +60,13 @@ export function AppRoutes() {
           <Route path="/alternatives/:barcode" element={<Alternatives />} />
           <Route path="/compare" element={<Compare />} />
           <Route path="/netra-ai" element={<NetraAI />} />
+          <Route path="/ahaar" element={<NetraAI />} />
           <Route path="/history" element={<History />} />
           <Route path="/favorites" element={<Favorites />} />
           <Route path="/tracker" element={<Tracker />} />
           <Route path="/awareness" element={<Awareness />} />
           <Route path="/profile" element={<Profile />} />
+          <Route path="/health-help" element={<HealthHelp />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/about" element={<About />} />
           <Route path="/privacy" element={<PrivacyPolicy />} />

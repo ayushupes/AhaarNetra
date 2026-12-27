@@ -46,7 +46,7 @@ export default function ScanLabel() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(URL.createObjectURL(picked));
     setOcrStatus('running');
-    setOcrMessage('Running label OCR extraction (client + server validation)...');
+    setOcrMessage('Reading your food label... checking ingredients and nutrition.');
 
     let clientText = '';
     try {
@@ -136,25 +136,24 @@ export default function ScanLabel() {
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       <div className="space-y-2">
-        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#B88B4A] dark:text-[#D4AF77]">
-          <FileText className="w-4 h-4" /> AI Label Scanner & Verification
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#FF5A64]">
+          <FileText className="w-4 h-4" /> Label Photo Reader
         </span>
-        <h1 className="text-2xl sm:text-3xl font-extrabold">
-          Photograph Ingredients & Nutrition Label
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#F3F3F5]">
+          Photo the Ingredients & Nutrition Box
         </h1>
-        <p className="text-sm text-[#3F4E48] dark:text-[#B7C7C0]">
-          Upload a clear photo of the back-of-pack ingredients and nutrition panel. You always review
-          and verify extracted fields before saving—missing values are never invented.
+        <p className="text-sm text-[#B4B6C0]">
+          Take a clear photo of the back of the pack. Review what we read before saving—we never guess missing numbers.
         </p>
       </div>
 
       {/* Upload Box */}
       <div className="card-surface rounded-3xl p-6 space-y-4">
-        <label className="flex flex-col items-center justify-center border-2 border-dashed border-[#064E3B]/30 dark:border-[#34D399]/30 rounded-2xl p-8 cursor-pointer hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition text-center gap-3">
+        <label className="flex flex-col items-center justify-center border-2 border-dashed border-[#3A3A44] hover:border-[#E11D2E] rounded-2xl p-8 cursor-pointer hover:bg-[#1F1F26] transition text-center gap-3">
           {ocrStatus === 'running' ? (
-            <Loader2 className="w-8 h-8 animate-spin text-[#064E3B] dark:text-[#34D399]" />
+            <Loader2 className="w-8 h-8 animate-spin text-[#E11D2E]" />
           ) : (
-            <div className="flex items-center gap-2 text-[#064E3B] dark:text-[#34D399]">
+            <div className="flex items-center gap-2 text-[#FF5A64]">
               <Camera className="w-6 h-6" />
               <Upload className="w-6 h-6" />
             </div>

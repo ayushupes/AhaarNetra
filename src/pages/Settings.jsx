@@ -1,12 +1,11 @@
 import React from 'react';
-import { Settings as SettingsIcon } from 'lucide-react';
+import { Settings as SettingsIcon, Volume2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { JURISDICTIONS, SUPPORTED_LANGUAGES } from '../translations/translations';
+import { playFeedbackSound } from '../utils/feedback';
 
 export default function Settings() {
   const {
-    theme,
-    setTheme,
     lang,
     setLang,
     jurisdiction,
@@ -15,6 +14,8 @@ export default function Settings() {
     setTextSize,
     reducedMotion,
     setReducedMotion,
+    soundEnabled,
+    setSoundEnabled,
   } = useApp();
 
   const clearOfflineCache = () => {
@@ -26,38 +27,28 @@ export default function Settings() {
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       <div className="space-y-1">
-        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#B88B4A] dark:text-[#D4AF77]">
-          <SettingsIcon className="w-4 h-4" /> Preferences & Accessibility
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#FF5A64]">
+          <SettingsIcon className="w-4 h-4" /> App Preferences
         </span>
-        <h1 className="text-2xl sm:text-3xl font-extrabold">Settings</h1>
+        <h1 className="font-display font-bold uppercase text-3xl sm:text-4xl text-[#F3F3F5]">
+          Settings &amp; Accessibility
+        </h1>
       </div>
 
-      <div className="card-surface rounded-3xl p-6 space-y-5 text-sm">
+      <div className="rounded-3xl bg-[#17171C] border border-[#2C2C34] p-6 space-y-5 text-sm">
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold mb-1" htmlFor="set-theme">Appearance Theme</label>
-            <select
-              id="set-theme"
-              value={theme}
-              onChange={(e) => setTheme(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl card-surface"
-            >
-              <option value="system" className="text-black bg-white">System Preference</option>
-              <option value="light" className="text-black bg-white">Warm Ivory (Light)</option>
-              <option value="dark" className="text-black bg-white">Obsidian Forest (Dark)</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold mb-1" htmlFor="set-lang">Language</label>
+            <label className="block text-xs font-bold mb-1 text-[#CFD0D7]" htmlFor="set-lang">
+              Language
+            </label>
             <select
               id="set-lang"
               value={lang}
               onChange={(e) => setLang(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl card-surface"
+              className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-[#F3F3F5]"
             >
               {SUPPORTED_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code} className="text-black bg-white">
+                <option key={l.code} value={l.code}>
                   {l.label}
                 </option>
               ))}
@@ -65,52 +56,73 @@ export default function Settings() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold mb-1" htmlFor="set-jur">Regulatory Jurisdiction</label>
+            <label className="block text-xs font-bold mb-1 text-[#CFD0D7]" htmlFor="set-jur">
+              Food Standards Region
+            </label>
             <select
               id="set-jur"
               value={jurisdiction}
               onChange={(e) => setJurisdiction(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl card-surface"
+              className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-[#F3F3F5]"
             >
               {JURISDICTIONS.map((j) => (
-                <option key={j.code} value={j.code} className="text-black bg-white">
+                <option key={j.code} value={j.code}>
                   {j.name}
                 </option>
               ))}
             </select>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold mb-1" htmlFor="set-txt">Readable Text Sizing</label>
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-bold mb-1 text-[#CFD0D7]" htmlFor="set-txt">
+              Text Size (Aa)
+            </label>
             <select
               id="set-txt"
               value={textSize}
               onChange={(e) => setTextSize(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl card-surface"
+              className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-[#F3F3F5]"
             >
-              <option value="normal" className="text-black bg-white">Default (100%)</option>
-              <option value="large" className="text-black bg-white">Large (112.5%)</option>
-              <option value="xl" className="text-black bg-white">Extra Large (125%)</option>
+              <option value="normal">Standard (100%)</option>
+              <option value="large">Bigger Text (115%)</option>
+              <option value="xl">Extra Large (125%)</option>
             </select>
           </div>
         </div>
 
-        <label className="flex items-center gap-2.5 text-xs font-semibold cursor-pointer pt-2">
-          <input
-            type="checkbox"
-            checked={reducedMotion}
-            onChange={(e) => setReducedMotion(e.target.checked)}
-          />
-          <span>Reduce Motion & Animations (Accessibility)</span>
-        </label>
+        <div className="space-y-2.5 pt-2">
+          <label className="flex items-center justify-between p-3.5 rounded-2xl bg-[#1F1F26] border border-[#2C2C34] cursor-pointer">
+            <span className="flex items-center gap-2.5 text-sm font-semibold text-[#F3F3F5]">
+              <Volume2 className="w-4 h-4 text-[#FF5A64]" />
+              <span>Subtle scan &amp; meal-logged sounds</span>
+            </span>
+            <input
+              type="checkbox"
+              checked={soundEnabled}
+              onChange={(e) => {
+                setSoundEnabled(e.target.checked);
+                if (e.target.checked) setTimeout(() => playFeedbackSound('identified'), 50);
+              }}
+            />
+          </label>
 
-        <div className="pt-4 border-t border-black/10 dark:border-white/10 flex items-center justify-between">
-          <span className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
-            Offline Cached Public Products
-          </span>
+          <label className="flex items-center justify-between p-3.5 rounded-2xl bg-[#1F1F26] border border-[#2C2C34] cursor-pointer">
+            <span className="text-sm font-semibold text-[#F3F3F5]">
+              Reduce motion &amp; animations
+            </span>
+            <input
+              type="checkbox"
+              checked={reducedMotion}
+              onChange={(e) => setReducedMotion(e.target.checked)}
+            />
+          </label>
+        </div>
+
+        <div className="pt-4 border-t border-[#2C2C34] flex items-center justify-between">
+          <span className="text-xs text-[#B4B6C0]">Offline Cached Foods</span>
           <button
             onClick={clearOfflineCache}
-            className="px-4 py-2 rounded-xl card-surface text-xs font-bold hover:opacity-80"
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E] text-xs font-bold text-[#F3F3F5]"
           >
             Clear Offline Cache
           </button>
