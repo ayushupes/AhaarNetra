@@ -19,6 +19,9 @@ def test_barcode_lookup_seeded_and_not_found(client):
     assert body["product"]["name"] == "2-Minute Masala Instant Noodles"
     assert body["health_score"]["overall_score"] is not None
     assert len(body["ingredients_analysis"]) >= 5
+    qty = body["quantity_guidance"]
+    assert qty["serving_recommendation"]["recommended_serving_text"]
+    assert any(f["severity"] == "danger" and f["key"] == "sodium" for f in qty["nutrient_flags"])
 
     # Mock external adapters returning None to test unknown barcode handling without external network
     with patch("app.api.v1.products.retrieve_or_fetch_product", new=AsyncMock(return_value=None)):

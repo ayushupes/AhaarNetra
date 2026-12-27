@@ -6,6 +6,7 @@ import {
   Bookmark,
   Calculator,
   Camera,
+  CheckCircle2,
   ChevronLeft,
   ExternalLink,
   GitCompare,
@@ -16,6 +17,7 @@ import {
   Share2,
   ShieldAlert,
   Sparkles,
+  Utensils,
 } from 'lucide-react';
 import { api, cacheProductOffline, getOfflineCachedProduct, recordGuestScan } from '../services/api';
 import { useApp } from '../context/AppContext';
@@ -251,6 +253,36 @@ export default function ProductResult() {
   const inCompare = compareBasket.some((p) => p.id === product.id);
   const nutri = product.nutrition;
 
+  const nutrientFlags = qtyResult?.nutrient_flags || [];
+  const dangerNutrients = nutrientFlags.filter((f) => f.severity === 'danger');
+  const warningNutrients = nutrientFlags.filter((f) => f.severity === 'warning');
+  const dangerIngredients = (ingredients || []).filter((i) =>
+    /High concern|Restricted/i.test(i.risk_classification || '')
+  );
+  const servingRec = qtyResult?.serving_recommendation;
+
+  const severityStyles = {
+    danger: 'bg-[#2A1216] border-[#F0444F] text-[#FF5A64]',
+    warning: 'bg-amber-950/50 border-[#F2B33D]/60 text-[#F2B33D]',
+    safe: 'bg-emerald-950/50 border-[#2FBF71]/60 text-[#2FBF71]',
+    neutral: 'bg-[#1F1F26] border-[#2C2C34] text-[#CFD0D7]',
+  };
+
+  const getPer100Severity = (key, val) => {
+    if (val === null || val === undefined) return 'neutral';
+    const n = Number(val);
+    if (key === 'Added Sugar') return n >= 15 ? 'danger' : n >= 5 ? 'warning' : 'neutral';
+    if (key === 'Total Sugar') return n >= 22.5 ? 'danger' : n >= 10 ? 'warning' : 'neutral';
+    if (key === 'Sodium') return n >= 600 ? 'danger' : n >= 300 ? 'warning' : 'neutral';
+    if (key === 'Saturated Fat') return n >= 5 ? 'danger' : n >= 2.5 ? 'warning' : 'neutral';
+    if (key === 'Trans Fat') return n >= 1.0 ? 'danger' : n > 0.1 ? 'warning' : 'neutral';
+    if (key === 'Protein') return n >= 10 ? 'safe' : 'neutral';
+    if (key === 'Dietary Fiber') return n >= 6 ? 'safe' : 'neutral';
+    return 'neutral';
+  };
+
+  const getFlagForMetric = (key) => nutrientFlags.find((f) => f.key === key);
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       {/* Top Action Bar */}
@@ -388,6 +420,132 @@ export default function ProductResult() {
       {/* Aahar Health Score Gauge */}
       <ScoreGauge healthScore={score} />
 
+      {/* Per-Serving Quantity Recommendation & Harmful Danger Highlights */}
+      <section
+        aria-label="Per-serving consumption guide and harmful ingredient alerts"
+        className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 border-[#2C2C34]"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-[#FF5A64] flex items-center gap-1.5">
+              <Utensils className="w-3.5 h-3.5" aria-hidden="true" />
+              Per-Serving Consumption & Harm Check
+            </p>
+            <h2 className="text-base sm:text-lg font-extrabold text-[#F3F3F5]">
+              {product.is_consumable
+                ? `How Much to Eat (${qtyResult?.suggested_serving_label || product.serving_size_label || '1 serving'})`
+                : 'Usage & Safety Guidance'}
+            </h2>
+          </div>
+
+          {servingRec?.frequency_badge && (
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
+                severityStyles[servingRec.badge_severity || 'neutral']
+              }`}
+            >
+              {servingRec.badge_severity === 'danger' ? (
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : servingRec.badge_severity === 'warning' ? (
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span>{servingRec.frequency_badge}</span>
+            </span>
+          )}
+        </div>
+
+        {/* Concrete Serving Size & Quantity Suggestion */}
+        {servingRec && (
+          <div className="rounded-2xl p-4 bg-[#1F1F26] border border-[#2C2C34] space-y-1.5">
+            <p className="text-sm font-bold text-[#F3F3F5]">
+              {servingRec.recommended_serving_text}
+            </p>
+            {servingRec.max_daily_servings_note && (
+              <p className="text-xs text-[#CFD0D7]">{servingRec.max_daily_servings_note}</p>
+            )}
+          </div>
+        )}
+
+        {/* Harm / Danger Highlights (Red Alert for harmful nutrients & high-concern additives) */}
+        {dangerNutrients.length > 0 || dangerIngredients.length > 0 ? (
+          <div
+            role="alert"
+            className="rounded-2xl p-4 bg-[#2A1216] border border-[#F0444F] space-y-2.5"
+          >
+            <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#FF5A64]">
+              <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                Harmful / High-Risk Points Highlighted ({dangerNutrients.length + dangerIngredients.length})
+              </span>
+            </div>
+            <ul className="space-y-2 text-xs sm:text-sm">
+              {dangerNutrients.map((f) => (
+                <li key={f.key} className="flex items-start gap-2.5 text-[#F3F3F5]">
+                  <span className="px-2 py-0.5 rounded bg-[#E11D2E] text-white text-[11px] font-bold shrink-0 mt-0.5">
+                    HIGH {f.label.toUpperCase()}
+                  </span>
+                  <span>{f.reason}</span>
+                </li>
+              ))}
+              {dangerIngredients.map((ing, idx) => (
+                <li key={`${ing.name}-${idx}`} className="flex items-start gap-2.5 text-[#F3F3F5]">
+                  <span className="px-2 py-0.5 rounded bg-[#E11D2E] text-white text-[11px] font-bold shrink-0 mt-0.5">
+                    HARMFUL ADDITIVE
+                  </span>
+                  <span>
+                    <strong>{ing.name}</strong> ({ing.risk_classification}): {ing.classification_rationale}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          product.is_consumable &&
+          nutri && (
+            <div className="rounded-2xl p-3.5 bg-emerald-950/40 border border-[#2FBF71]/50 text-xs sm:text-sm font-semibold text-[#2FBF71] flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>No harmful nutrient excesses or high-concern ingredients flagged at 1 serving.</span>
+            </div>
+          )
+        )}
+
+        {/* Moderate Points & Per-Serving Snapshot */}
+        {warningNutrients.length > 0 && (
+          <div className="rounded-xl p-3 bg-amber-950/35 border border-[#F2B33D]/50 text-xs text-[#F2B33D] flex flex-wrap items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="font-bold">Watch moderately:</span>
+            <span className="text-[#CFD0D7]">
+              {warningNutrients.map((w) => `${w.label} (${w.value_text})`).join(' • ')}
+            </span>
+          </div>
+        )}
+
+        {product.is_consumable && nutri && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('overview');
+                document.getElementById('qty-calculator-box')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="text-xs font-bold text-[#FF5A64] hover:underline inline-flex items-center gap-1.5"
+            >
+              <Calculator className="w-3.5 h-3.5" aria-hidden="true" />
+              Adjust custom quantity ({qtyAmount} {qtyUnit}) →
+            </button>
+            <button
+              type="button"
+              onClick={handleLogIntake}
+              className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl bg-[#E11D2E] hover:bg-[#c81828] text-white transition"
+            >
+              <Plus className="w-3.5 h-3.5" /> Log 1 Serving to My Day
+            </button>
+          </div>
+        )}
+      </section>
+
       {/* Immediate Healthier Alternatives Preview (always visible without needing to switch tabs) */}
       {alternatives.length > 0 && (
         <section className="card-surface rounded-2xl p-5 space-y-3" aria-label="Healthier alternatives preview">
@@ -469,16 +627,30 @@ export default function ProductResult() {
                 ))}
               </div>
             )}
-            <ul className="space-y-1.5 text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
+            <ul className="space-y-2 text-xs">
               {score?.warnings?.length > 0 ? (
-                score.warnings.map((w) => (
-                  <li key={w} className="flex items-start gap-2">
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-                    <span>{w}</span>
-                  </li>
-                ))
+                score.warnings.map((w) => {
+                  const isDangerWarn = /high|excess|exceed|industrial|prohibited|risk|sodium|sugar|saturated|trans/i.test(w);
+                  return (
+                    <li
+                      key={w}
+                      className={`flex items-start gap-2 p-2.5 rounded-xl border ${
+                        isDangerWarn
+                          ? 'bg-[#2A1216] border-[#F0444F] text-[#FF5A64] font-semibold'
+                          : 'bg-amber-950/35 border-[#F2B33D]/50 text-[#F2B33D]'
+                      }`}
+                    >
+                      {isDangerWarn ? (
+                        <ShieldAlert className="w-4 h-4 text-[#FF5A64] shrink-0 mt-0.5" aria-hidden="true" />
+                      ) : (
+                        <AlertTriangle className="w-4 h-4 text-[#F2B33D] shrink-0 mt-0.5" aria-hidden="true" />
+                      )}
+                      <span>{w}</span>
+                    </li>
+                  );
+                })
               ) : (
-                <li className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300">
+                <li className="flex items-center gap-2 text-[#2FBF71]">
                   <Info className="w-3.5 h-3.5" /> No major nutrient threshold flags triggered.
                 </li>
               )}
@@ -532,14 +704,36 @@ export default function ProductResult() {
                     ['Saturated Fat', nutri.saturated_fat_g, 'g'],
                     ['Trans Fat', nutri.trans_fat_g, 'g'],
                     ['Sodium', nutri.sodium_mg, 'mg'],
-                  ].map(([label, val, unit]) => (
-                    <div key={label} className="py-2 flex justify-between">
-                      <span className="text-[#3F4E48] dark:text-[#B7C7C0]">{label}</span>
-                      <span className="font-bold">
-                        {val !== null && val !== undefined ? `${formatNumberLocale(val, lang)} ${unit}` : 'Not declared'}
-                      </span>
-                    </div>
-                  ))}
+                  ].map(([label, val, unit]) => {
+                    const sev = getPer100Severity(label, val);
+                    return (
+                      <div
+                        key={label}
+                        className={`py-2.5 px-2.5 flex items-center justify-between gap-2 rounded-lg ${
+                          sev === 'danger'
+                            ? 'bg-[#2A1216] border-l-4 border-[#F0444F] text-[#FF5A64]'
+                            : sev === 'warning'
+                            ? 'bg-amber-950/30 border-l-4 border-[#F2B33D] text-[#F2B33D]'
+                            : sev === 'safe'
+                            ? 'bg-emerald-950/25 border-l-4 border-[#2FBF71] text-[#2FBF71]'
+                            : ''
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 font-medium">
+                          {sev === 'danger' && <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                          <span>{label}</span>
+                          {sev === 'danger' && (
+                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#E11D2E] text-white">
+                              Harmful Excess
+                            </span>
+                          )}
+                        </span>
+                        <span className="font-bold">
+                          {val !== null && val !== undefined ? `${formatNumberLocale(val, lang)} ${unit}` : 'Not declared'}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
@@ -558,16 +752,16 @@ export default function ProductResult() {
           </div>
 
           {/* Interactive Quantity Calculator */}
-          <div className="card-surface rounded-2xl p-5 space-y-4">
+          <div id="qty-calculator-box" className="card-surface rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-extrabold flex items-center gap-2">
-                <Calculator className="w-4 h-4 text-[#059669] dark:text-[#34D399]" />
+                <Calculator className="w-4 h-4 text-[#FF5A64]" />
                 {t('quantityCalc')}
               </h2>
               {product.is_consumable && nutri && (
                 <button
                   onClick={handleLogIntake}
-                  className="inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-full bg-[#064E3B]/10 dark:bg-[#34D399]/15 text-[#064E3B] dark:text-[#34D399]"
+                  className="inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-full bg-[#2A1216] border border-[#E11D2E] text-[#FF5A64]"
                 >
                   <Plus className="w-3.5 h-3.5" /> Log to Tracker
                 </button>
@@ -575,11 +769,37 @@ export default function ProductResult() {
             </div>
 
             {intakeSavedMsg && (
-              <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-300">{intakeSavedMsg}</p>
+              <p className="text-xs font-semibold text-[#2FBF71]">{intakeSavedMsg}</p>
             )}
 
             {product.is_consumable && nutri ? (
               <>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    ['½ Serving', '0.5', 'serving'],
+                    ['1 Serving', '1', 'serving'],
+                    ['2 Servings', '2', 'serving'],
+                    ['100 g/ml', '100', 'g'],
+                  ].map(([lbl, a, u]) => (
+                    <button
+                      key={lbl}
+                      type="button"
+                      onClick={() => {
+                        setQtyAmount(a);
+                        setQtyUnit(u);
+                        handleCalculateQty(a, u);
+                      }}
+                      className={`text-xs font-bold px-3 py-1.5 rounded-full border transition ${
+                        qtyAmount === a && qtyUnit === u
+                          ? 'bg-[#2A1216] border-[#E11D2E] text-[#F3F3F5]'
+                          : 'bg-[#1F1F26] border-[#2C2C34] text-[#CFD0D7]'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="flex gap-2">
                   <input
                     type="number"
@@ -591,7 +811,7 @@ export default function ProductResult() {
                       setQtyAmount(e.target.value);
                       handleCalculateQty(e.target.value, qtyUnit);
                     }}
-                    className="w-28 px-3 py-2 rounded-xl card-surface text-sm font-bold"
+                    className="w-28 px-3 py-2 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-sm font-bold text-[#F3F3F5]"
                   />
                   <select
                     aria-label="Measurement unit"
@@ -600,7 +820,7 @@ export default function ProductResult() {
                       setQtyUnit(e.target.value);
                       handleCalculateQty(qtyAmount, e.target.value);
                     }}
-                    className="px-3 py-2 rounded-xl card-surface text-sm font-semibold"
+                    className="px-3 py-2 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-sm font-semibold text-[#F3F3F5]"
                   >
                     <option value="g" className="text-black bg-white">grams (g)</option>
                     <option value="ml" className="text-black bg-white">milliliters (ml)</option>
@@ -609,32 +829,48 @@ export default function ProductResult() {
                   </select>
                 </div>
 
-                {qtyResult?.frequency_guidance && (
-                  <p className="text-xs font-semibold text-[#064E3B] dark:text-[#34D399]">
-                    {qtyResult.frequency_guidance}
+                {qtyResult?.serving_recommendation?.recommended_serving_text && (
+                  <p className="text-xs font-semibold text-[#CFD0D7] p-2.5 rounded-xl bg-[#1F1F26] border border-[#2C2C34]">
+                    {qtyResult.serving_recommendation.recommended_serving_text}
                   </p>
                 )}
 
                 {qtyResult?.intake_breakdown && (
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     {[
-                      ['Calories', qtyResult.intake_breakdown.calories_kcal, 'kcal', qtyResult.intake_breakdown.calories_pct_daily],
-                      ['Sugar', qtyResult.intake_breakdown.added_sugar_g ?? qtyResult.intake_breakdown.total_sugar_g, 'g', qtyResult.intake_breakdown.sugar_pct_daily_50g],
-                      ['Sodium', qtyResult.intake_breakdown.sodium_mg, 'mg', qtyResult.intake_breakdown.sodium_pct_daily],
-                      ['Sat. Fat', qtyResult.intake_breakdown.saturated_fat_g, 'g', qtyResult.intake_breakdown.saturated_fat_pct_daily],
-                    ].map(([lbl, v, u, pct]) => (
-                      <div key={lbl} className="p-3 rounded-xl bg-black/[0.03] dark:bg-white/[0.04]">
-                        <p className="text-[#3F4E48] dark:text-[#B7C7C0]">{lbl}</p>
-                        <p className="text-sm font-extrabold">
-                          {v !== null && v !== undefined ? `${v} ${u}` : 'N/A'}
-                        </p>
-                        {pct !== null && pct !== undefined && (
-                          <p className="text-[11px] text-[#B88B4A] dark:text-[#D4AF77]">
-                            {pct}% of daily ref. limit
+                      ['Calories', qtyResult.intake_breakdown.calories_kcal, 'kcal', qtyResult.intake_breakdown.calories_pct_daily, 'calories'],
+                      ['Sugar', qtyResult.intake_breakdown.added_sugar_g ?? qtyResult.intake_breakdown.total_sugar_g, 'g', qtyResult.intake_breakdown.added_sugar_pct_daily_25g ?? qtyResult.intake_breakdown.sugar_pct_daily_50g, qtyResult.intake_breakdown.added_sugar_g !== null && qtyResult.intake_breakdown.added_sugar_g !== undefined ? 'added_sugar' : 'total_sugar'],
+                      ['Sodium', qtyResult.intake_breakdown.sodium_mg, 'mg', qtyResult.intake_breakdown.sodium_pct_daily, 'sodium'],
+                      ['Sat. Fat', qtyResult.intake_breakdown.saturated_fat_g, 'g', qtyResult.intake_breakdown.saturated_fat_pct_daily, 'saturated_fat'],
+                      ['Trans Fat', qtyResult.intake_breakdown.trans_fat_g, 'g', qtyResult.intake_breakdown.trans_fat_pct_daily, 'trans_fat'],
+                      ['Protein', qtyResult.intake_breakdown.protein_g, 'g', qtyResult.intake_breakdown.protein_pct_daily, 'protein'],
+                    ].map(([lbl, v, u, pct, flagKey]) => {
+                      const f = getFlagForMetric(flagKey);
+                      const sev = f?.severity || 'neutral';
+                      return (
+                        <div
+                          key={lbl}
+                          className={`p-3 rounded-xl border ${severityStyles[sev]}`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <p className="font-semibold opacity-90">{lbl}</p>
+                            {sev === 'danger' && (
+                              <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[#E11D2E] text-white">
+                                High Risk
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm font-extrabold text-[#F3F3F5] mt-0.5">
+                            {v !== null && v !== undefined ? `${v} ${u}` : 'N/A'}
                           </p>
-                        )}
-                      </div>
-                    ))}
+                          {pct !== null && pct !== undefined && (
+                            <p className="text-[11px] font-semibold mt-0.5">
+                              {pct}% of daily limit
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -678,8 +914,16 @@ export default function ProductResult() {
           ) : (
             ingredients.map((ing, idx) => {
               const isOpen = expandedIng === idx;
+              const isHarmfulIng = /High concern|Restricted/i.test(ing.risk_classification || '');
               return (
-                <div key={`${ing.raw_name}-${idx}`} className="card-surface rounded-2xl p-4 space-y-2">
+                <div
+                  key={`${ing.raw_name}-${idx}`}
+                  className={`rounded-2xl p-4 space-y-2 border ${
+                    isHarmfulIng
+                      ? 'bg-[#2A1216]/80 border-[#F0444F]'
+                      : 'card-surface'
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
