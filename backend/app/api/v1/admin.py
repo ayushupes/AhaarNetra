@@ -8,12 +8,17 @@ from app.db.session import get_db
 from app.models import (
     AIFeedback,
     AuditLog,
+    Brand,
     ChatMessage,
     CommunityReview,
     Ingredient,
+    NutritionFact,
     Product,
+    ProductCategory,
     ProductRecall,
     ProductReport,
+    Recipe,
+    Recommendation,
     ScanHistory,
     ScoringRuleVersion,
     User,
@@ -272,3 +277,121 @@ def list_audit_logs(db: Session = Depends(get_db), admin: User = Depends(require
         }
         for r in rows
     ]
+
+
+class AdminRecipeInput(BaseModel):
+    slug: str
+    title: str
+    title_hi: str | None = None
+    category_slug: str = "packaged-foods"
+    goal_fit: str = "stay_healthy"
+    diet_tag: str = "vegetarian"
+    prep_time_minutes: int = 10
+    serving_label: str = "1 bowl"
+    ingredients: list[str] = []
+    steps: list[str] = []
+    calories_per_serving: float | None = None
+    protein_g: float | None = None
+    sugar_g: float | None = None
+    sodium_mg: float | None = None
+    fiber_g: float | None = None
+
+
+class AdminProductUpsertInput(BaseModel):
+    barcode: str | None = None
+    slug: str
+    name: str
+    name_hi: str | None = None
+    brand_name: str = "Verified Brand"
+    category_slug: str = "packaged-foods"
+    serving_size_g: float | None = 30.0
+    serving_size_label: str | None = None
+    ingredients_raw: str | None = None
+    energy_kcal: float | None = None
+    protein_g: float | None = None
+    total_sugar_g: float | None = None
+    added_sugar_g: float | None = None
+    fiber_g: float | None = None
+    saturated_fat_g: float | None = None
+    sodium_mg: float | None = None
+
+
+@router.post("/recipes")
+def upsert_recipe(
+    payload: AdminRecipeInput,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    rec = db.query(Recipe).filter(Recipe.slug == payload.slug).first()
+    if not rec:
+        rec = Recipe(slug=payload.slug, title=payload.title)
+        db.add(rec)
+    rec.title = payload.title
+    rec.title_hi = payload.title_hi
+    rec.category_slug = payload.category_slug
+    rec.goal_fit = payload.goal_fit
+    rec.diet_tag = payload.diet_tag
+    rec.prep_time_minutes = payload.prep_time_minutes
+    rec.serving_label = payload.serving_label
+    rec.ingredients_json = payload.ingredients
+    rec.steps_json = payload.steps
+    rec.calories_per_serving = payload.calories_per_serving
+    rec.protein_g = payload.protein_g
+    rec.sugar_g = payload.sugar_g
+    rec.sodium_mg = payload.sodium_mg
+    rec.fiber_g = payload.fiber_g
+    db.flush()
+    _audit(db, admin, "admin.upsert_recipe", "recipe", str(rec.id), {"slug": rec.slug})
+    db.commit()
+    return {"id": rec.id, "slug": rec.slug}
+
+
+@router.post("/products")
+def upsert_product_catalog(
+    payload: AdminProductUpsertInput,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    cat = db.query(ProductCategory).filter_by(slug=payload.category_slug).first()
+    if not cat:
+        raise HTTPException(status_code=400, detail="Unknown category_slug.")
+    brand = db.query(Brand).filter(Brand.name == payload.brand_name).first()
+    if not brand:
+        brand = Brand(slug=payload.brand_name.lower().replace(" ", "-"), name=payload.brand_name)
+        db.add(brand)
+        db.flush()
+
+    prod = db.query(Product).filter(Product.slug == payload.slug).first()
+    if not prod:
+        prod = Product(slug=payload.slug, name=payload.name, category_id=cat.id, brand_id=brand.id)
+        db.add(prod)
+    prod.barcode = payload.barcode
+    prod.name = payload.name
+    prod.name_hi = payload.name_hi
+    prod.category_id = cat.id
+    prod.brand_id = brand.id
+    prod.serving_size_g = payload.serving_size_g
+    prod.serving_size_label = payload.serving_size_label
+    prod.ingredients_raw = payload.ingredients_raw
+    prod.is_verified = True
+    db.flush()
+
+    if any(
+        v is not None
+        for v in [payload.energy_kcal, payload.protein_g, payload.total_sugar_g, payload.sodium_mg]
+    ):
+        nutri = db.query(NutritionFact).filter_by(product_id=prod.id).first()
+        if not nutri:
+            nutri = NutritionFact(product_id=prod.id)
+            db.add(nutri)
+        nutri.energy_kcal = payload.energy_kcal
+        nutri.protein_g = payload.protein_g
+        nutri.total_sugar_g = payload.total_sugar_g
+        nutri.added_sugar_g = payload.added_sugar_g
+        nutri.fiber_g = payload.fiber_g
+        nutri.saturated_fat_g = payload.saturated_fat_g
+        nutri.sodium_mg = payload.sodium_mg
+
+    _audit(db, admin, "admin.upsert_product", "product", str(prod.id), {"slug": prod.slug})
+    db.commit()
+    return {"id": prod.id, "slug": prod.slug}

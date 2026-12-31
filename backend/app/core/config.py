@@ -23,6 +23,18 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./aahar_netra.db"
     redis_url: str | None = None
 
+    # Supabase Backend & Auth (optional; never expose service_role in frontend!)
+    supabase_url: str | None = None
+    supabase_anon_key: str | None = None
+    supabase_jwt_secret: str | None = None
+
+    # Optional free SMTP for server-side OTP fallback when Supabase Auth is not active
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from_email: str | None = None
+
     secret_key: str = DEV_INSECURE_SECRET
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24

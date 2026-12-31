@@ -9,11 +9,13 @@ from app.models import (
     AwarenessPost,
     CommunityReview,
     DailyIntakeLog,
+    DailyNutritionSummary,
     Favorite,
     Notification,
     Product,
     ProductRecall,
     ProductReport,
+    Recipe,
     SavedComparison,
     ScanHistory,
     ShoppingListItem,
@@ -221,8 +223,8 @@ def get_intake_logs(
         .all()
     )
     items = []
-    totals = {"calories": 0.0, "sugar_g": 0.0, "sodium_mg": 0.0, "protein_g": 0.0, "saturated_fat_g": 0.0}
-    today_totals = {"calories": 0.0, "sugar_g": 0.0, "sodium_mg": 0.0, "protein_g": 0.0}
+    totals = {"calories": 0.0, "sugar_g": 0.0, "sodium_mg": 0.0, "protein_g": 0.0, "fiber_g": 0.0, "saturated_fat_g": 0.0}
+    today_totals = {"calories": 0.0, "sugar_g": 0.0, "sodium_mg": 0.0, "protein_g": 0.0, "fiber_g": 0.0}
 
     for l in logs:
         p = db.query(Product).filter(Product.id == l.product_id).first()
@@ -232,12 +234,14 @@ def get_intake_logs(
                 "product_id": l.product_id,
                 "product_name": p.name if p else "Product",
                 "quantity": l.quantity_g_or_ml,
+                "serving_amount": getattr(l, "serving_amount", 1.0),
                 "unit": l.unit,
                 "meal_type": getattr(l, "meal_type", "snacks") or "snacks",
                 "calories": l.calories,
                 "sugar_g": l.sugar_g,
                 "sodium_mg": l.sodium_mg,
                 "protein_g": l.protein_g,
+                "fiber_g": getattr(l, "fiber_g", None),
                 "saturated_fat_g": l.saturated_fat_g,
                 "logged_date": l.logged_date.isoformat(),
             }
@@ -246,18 +250,55 @@ def get_intake_logs(
         totals["sugar_g"] += l.sugar_g or 0.0
         totals["sodium_mg"] += l.sodium_mg or 0.0
         totals["protein_g"] += l.protein_g or 0.0
+        totals["fiber_g"] += getattr(l, "fiber_g", None) or 0.0
         totals["saturated_fat_g"] += l.saturated_fat_g or 0.0
         if l.logged_date == date.today():
             today_totals["calories"] += l.calories or 0.0
             today_totals["sugar_g"] += l.sugar_g or 0.0
             today_totals["sodium_mg"] += l.sodium_mg or 0.0
             today_totals["protein_g"] += l.protein_g or 0.0
+            today_totals["fiber_g"] += getattr(l, "fiber_g", None) or 0.0
+
+    today_summary = (
+        db.query(DailyNutritionSummary)
+        .filter(DailyNutritionSummary.user_id == current_user.id, DailyNutritionSummary.summary_date == date.today())
+        .first()
+    )
+    today_water_ml = today_summary.water_ml if today_summary else 0
 
     return {
         "logs": items,
         "today_totals": {k: round(v, 1) for k, v in today_totals.items()},
         "period_totals": {k: round(v, 1) for k, v in totals.items()},
+        "today_water_ml": today_water_ml,
     }
+
+
+def _recompute_daily_summary(db: Session, user_id: int, target_date: date, water_delta_ml: int = 0) -> DailyNutritionSummary:
+    day_logs = (
+        db.query(DailyIntakeLog)
+        .filter(DailyIntakeLog.user_id == user_id, DailyIntakeLog.logged_date == target_date)
+        .all()
+    )
+    summary = (
+        db.query(DailyNutritionSummary)
+        .filter(DailyNutritionSummary.user_id == user_id, DailyNutritionSummary.summary_date == target_date)
+        .first()
+    )
+    if not summary:
+        summary = DailyNutritionSummary(user_id=user_id, summary_date=target_date, water_ml=0)
+        db.add(summary)
+
+    summary.calories_kcal = round(sum(l.calories or 0.0 for l in day_logs), 1)
+    summary.protein_g = round(sum(l.protein_g or 0.0 for l in day_logs), 1)
+    summary.sugar_g = round(sum(l.sugar_g or 0.0 for l in day_logs), 1)
+    summary.sodium_mg = round(sum(l.sodium_mg or 0.0 for l in day_logs), 1)
+    summary.fiber_g = round(sum((getattr(l, "fiber_g", None) or 0.0) for l in day_logs), 1)
+    summary.saturated_fat_g = round(sum(l.saturated_fat_g or 0.0 for l in day_logs), 1)
+    summary.meals_count = len(day_logs)
+    if water_delta_ml:
+        summary.water_ml = max(0, min(6000, int(summary.water_ml or 0) + water_delta_ml))
+    return summary
 
 
 @router.post("/intake")
@@ -302,16 +343,20 @@ def add_intake_log(
         user_id=current_user.id,
         product_id=prod.id,
         quantity_g_or_ml=round(grams, 2),
+        serving_amount=round(payload.quantity_g_or_ml, 2),
         unit=payload.unit,
         meal_type=payload.meal_type,
         calories=round(n.energy_kcal * factor, 1) if n and n.energy_kcal is not None else None,
         sugar_g=round(sugar_100 * factor, 1) if sugar_100 is not None else None,
         sodium_mg=round(n.sodium_mg * factor, 1) if n and n.sodium_mg is not None else None,
         protein_g=round(n.protein_g * factor, 1) if n and n.protein_g is not None else None,
+        fiber_g=round(n.fiber_g * factor, 1) if n and n.fiber_g is not None else None,
         saturated_fat_g=round(n.saturated_fat_g * factor, 1) if n and n.saturated_fat_g is not None else None,
         logged_date=payload.logged_date or date.today(),
     )
     db.add(log)
+    db.flush()
+    _recompute_daily_summary(db, current_user.id, log.logged_date)
     db.commit()
     return {"id": log.id, "logged_date": log.logged_date.isoformat(), "meal_type": log.meal_type}
 
@@ -342,9 +387,64 @@ def update_intake_log(
             log.sugar_g = round(sugar_100 * factor, 1) if sugar_100 is not None else None
             log.sodium_mg = round(n.sodium_mg * factor, 1) if n.sodium_mg is not None else None
             log.protein_g = round(n.protein_g * factor, 1) if n.protein_g is not None else None
+            log.fiber_g = round(n.fiber_g * factor, 1) if n.fiber_g is not None else None
             log.saturated_fat_g = round(n.saturated_fat_g * factor, 1) if n.saturated_fat_g is not None else None
+    db.flush()
+    _recompute_daily_summary(db, current_user.id, log.logged_date)
     db.commit()
     return {"status": "updated", "id": log.id}
+
+
+class WaterAdjustInput(BaseModel):
+    delta_ml: int = Field(ge=-2000, le=2000)
+
+
+@router.post("/intake/water")
+def adjust_water_intake(
+    payload: WaterAdjustInput,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    summary = _recompute_daily_summary(db, current_user.id, date.today(), water_delta_ml=payload.delta_ml)
+    db.commit()
+    return {"date": summary.summary_date.isoformat(), "water_ml": summary.water_ml}
+
+
+@router.get("/recipes")
+def list_verified_recipes(
+    goal: str | None = None,
+    diet: str | None = None,
+    db: Session = Depends(get_db),
+):
+    q = db.query(Recipe).filter(Recipe.is_verified.is_(True))
+    if goal:
+        q = q.filter(Recipe.goal_fit == goal)
+    if diet:
+        q = q.filter(Recipe.diet_tag == diet)
+    rows = q.order_by(Recipe.id.asc()).limit(25).all()
+    return [
+        {
+            "id": r.id,
+            "slug": r.slug,
+            "title": r.title,
+            "title_hi": r.title_hi,
+            "category_slug": r.category_slug,
+            "goal_fit": r.goal_fit,
+            "diet_tag": r.diet_tag,
+            "prep_time_minutes": r.prep_time_minutes,
+            "servings": r.servings,
+            "serving_label": r.serving_label,
+            "ingredients": r.ingredients_json,
+            "steps": r.steps_json,
+            "calories_per_serving": r.calories_per_serving,
+            "protein_g": r.protein_g,
+            "sugar_g": r.sugar_g,
+            "sodium_mg": r.sodium_mg,
+            "fiber_g": r.fiber_g,
+            "source_name": r.source_name,
+        }
+        for r in rows
+    ]
 
 
 @router.post("/analytics/event")
@@ -359,8 +459,13 @@ def delete_intake_log(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    db.query(DailyIntakeLog).filter_by(id=log_id, user_id=current_user.id).delete()
-    db.commit()
+    log = db.query(DailyIntakeLog).filter_by(id=log_id, user_id=current_user.id).first()
+    if log:
+        log_date = log.logged_date
+        db.delete(log)
+        db.flush()
+        _recompute_daily_summary(db, current_user.id, log_date)
+        db.commit()
     return {"status": "deleted"}
 
 

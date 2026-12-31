@@ -1,4 +1,4 @@
-from app.models.user import User, UserPreference
+from app.models.user import NutritionGoal, User, UserPreference
 from app.models.product import ProductCategory, Brand, Product, NutritionFact, HealthScore
 from app.models.ingredient import (
     ScientificReference,
@@ -15,6 +15,9 @@ from app.models.engagement import (
     SavedComparison,
     Recommendation,
     DailyIntakeLog,
+    DailyNutritionSummary,
+    Recipe,
+    EmailOtpChallenge,
     ShoppingListItem,
     ChatSession,
     ChatMessage,
@@ -31,6 +34,7 @@ from app.models.engagement import (
 __all__ = [
     "User",
     "UserPreference",
+    "NutritionGoal",
     "ProductCategory",
     "Brand",
     "Product",
@@ -48,6 +52,9 @@ __all__ = [
     "SavedComparison",
     "Recommendation",
     "DailyIntakeLog",
+    "DailyNutritionSummary",
+    "Recipe",
+    "EmailOtpChallenge",
     "ShoppingListItem",
     "ChatSession",
     "ChatMessage",

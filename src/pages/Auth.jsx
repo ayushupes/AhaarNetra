@@ -1,148 +1,277 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Lock, Mail, User } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, KeyRound, Loader2, Mail, RefreshCw } from 'lucide-react';
 import { api } from '../services/api';
 import { useApp } from '../context/AppContext';
+import {
+  isSupabaseClientConfigured,
+  supabaseSendEmailOtp,
+  supabaseVerifyEmailOtp,
+} from '../services/supabaseClient';
+import { trackEvent } from '../utils/analytics';
 
 export default function Auth() {
   const { loginSuccess, lang, jurisdiction } = useApp();
   const navigate = useNavigate();
 
-  const [mode, setMode] = useState('login'); // 'login' | 'register'
-  const [form, setForm] = useState({ full_name: '', email: '', password: '' });
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  // step: 'email' | 'otp' | 'verified'
+  const [step, setStep] = useState('email');
+  const [email, setEmail] = useState('');
+  const [otp, setOtp] = useState('');
+  const [sending, setSending] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [countdown, setCountdown] = useState(0);
+  const [errorInfo, setErrorInfo] = useState(null); // { kind, message }
+  const [infoBanner, setInfoBanner] = useState('');
+  const [devTestOtp, setDevTestOtp] = useState('');
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
+  useEffect(() => {
+    if (countdown <= 0) return undefined;
+    const timer = setTimeout(() => setCountdown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [countdown]);
+
+  const handleSendOtp = async (e) => {
+    e?.preventDefault();
+    const cleaned = email.trim().toLowerCase();
+    if (!cleaned || !cleaned.includes('@')) {
+      setErrorInfo({ kind: 'invalid_email', message: 'Please enter a valid email address.' });
+      return;
+    }
+
+    setSending(true);
+    setErrorInfo(null);
+    setInfoBanner('');
+    setDevTestOtp('');
+
     try {
-      const endpoint = mode === 'login' ? '/auth/login' : '/auth/register';
-      const payload =
-        mode === 'login'
-          ? { email: form.email, password: form.password }
-          : {
-              full_name: form.full_name,
-              email: form.email,
-              password: form.password,
-              preferred_language: lang,
-              preferred_jurisdiction: jurisdiction,
-            };
-      const res = await api.post(endpoint, payload);
-      loginSuccess(res.data.access_token, res.data.user);
-      navigate(mode === 'register' ? '/onboarding' : '/dashboard');
+      if (isSupabaseClientConfigured()) {
+        await supabaseSendEmailOtp(cleaned);
+        setInfoBanner('We sent a 6-digit verification code to your email.');
+      } else {
+        const res = await api.post('/auth/otp/send', { email: cleaned });
+        setInfoBanner(res.data?.message || 'Verification code sent to your email.');
+        if (res.data?.dev_test_otp) {
+          setDevTestOtp(res.data.dev_test_otp);
+        }
+      }
+      setStep('otp');
+      setCountdown(60);
     } catch (err) {
-      setError(err.response?.data?.detail || 'Authentication failed. Check your credentials.');
+      const msg =
+        err.response?.data?.detail ||
+        err.message ||
+        'Could not send the verification code right now. Check your network and try again.';
+      setErrorInfo({ kind: 'network', message: typeof msg === 'string' ? msg : msg.message });
     } finally {
-      setLoading(false);
+      setSending(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    const cleanOtp = otp.replace(/\D/g, '').slice(0, 6);
+    if (cleanOtp.length !== 6) {
+      setErrorInfo({ kind: 'incorrect', message: 'Enter all 6 digits from your email.' });
+      return;
+    }
+
+    setVerifying(true);
+    setErrorInfo(null);
+
+    try {
+      let authRes;
+      if (isSupabaseClientConfigured()) {
+        const sbSession = await supabaseVerifyEmailOtp(email.trim().toLowerCase(), cleanOtp);
+        localStorage.setItem('aahar_supabase_token', sbSession.access_token);
+        const exchange = await api.post('/auth/supabase/exchange', {
+          supabase_access_token: sbSession.access_token,
+          preferred_language: lang,
+          preferred_jurisdiction: jurisdiction,
+        });
+        authRes = exchange.data;
+      } else {
+        const res = await api.post('/auth/otp/verify', {
+          email: email.trim().toLowerCase(),
+          otp: cleanOtp,
+          preferred_language: lang,
+          preferred_jurisdiction: jurisdiction,
+        });
+        authRes = res.data;
+      }
+
+      setStep('verified');
+      loginSuccess(authRes.access_token, authRes.user);
+      trackEvent('signup_completed', { method: 'email_otp' });
+
+      setTimeout(() => {
+        navigate(authRes.requires_onboarding ? '/onboarding' : '/');
+      }, 650);
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      const code = detail?.code || '';
+      const rawMsg = detail?.message || (typeof detail === 'string' ? detail : err.message);
+      if (code === 'OTP_EXPIRED' || /expired/i.test(rawMsg || '')) {
+        setErrorInfo({ kind: 'expired', message: 'This code has expired. Tap Resend code below.' });
+      } else if (code === 'OTP_INCORRECT' || /invalid|incorrect/i.test(rawMsg || '')) {
+        setErrorInfo({ kind: 'incorrect', message: 'Incorrect code. Double-check the 6 digits in your email.' });
+      } else {
+        setErrorInfo({ kind: 'network', message: rawMsg || 'Verification failed. Please try again.' });
+      }
+    } finally {
+      setVerifying(false);
     }
   };
 
   return (
-    <div className="max-w-md mx-auto px-4 py-12">
-      <div className="card-surface rounded-3xl p-6 sm:p-8 space-y-6 shadow-premium">
-        <div className="text-center space-y-1">
-          <h1 className="text-2xl font-extrabold">
-            {mode === 'login' ? 'Sign In to Aahar_Netra' : 'Create Your Account'}
+    <div className="max-w-md mx-auto px-4 py-10 sm:py-14">
+      <div className="rounded-3xl bg-[#17171C] border border-[#2C2C34] p-6 sm:p-8 space-y-6">
+        <div className="text-center space-y-2">
+          <div className="w-12 h-12 rounded-2xl bg-[#2A1216] border border-[#E11D2E]/50 text-[#FF5A64] flex items-center justify-center mx-auto">
+            {step === 'verified' ? (
+              <CheckCircle2 className="w-6 h-6 text-[#2FBF71]" />
+            ) : step === 'otp' ? (
+              <KeyRound className="w-6 h-6" />
+            ) : (
+              <Mail className="w-6 h-6" />
+            )}
+          </div>
+          <h1 className="font-display font-bold uppercase text-3xl text-[#F3F3F5] leading-none">
+            {step === 'verified'
+              ? 'WELCOME TO AAHAR'
+              : step === 'otp'
+                ? 'ENTER 6-DIGIT CODE'
+                : 'SIGN IN WITHOUT PASSWORDS'}
           </h1>
-          <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
-            Guest scanning always works without sign-up. Accounts unlock history, personalization, and intake tracking.
+          <p className="text-sm text-[#B4B6C0]">
+            {step === 'otp'
+              ? `We sent a code to ${email}. Enter it below to save your progress and personal goals.`
+              : 'Enter your email to get a 6-digit verification code. Safe, passwordless, and instant.'}
           </p>
         </div>
 
-        <div className="grid grid-cols-2 p-1 rounded-2xl bg-black/5 dark:bg-white/5">
-          <button
-            type="button"
-            onClick={() => setMode('login')}
-            className={`py-2 text-xs font-bold rounded-xl ${
-              mode === 'login' ? 'bg-[#064E3B] text-white dark:bg-[#34D399] dark:text-[#0B1613]' : ''
-            }`}
+        {errorInfo && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-2xl bg-[#2A1216] border border-[#F0444F] text-xs sm:text-sm font-semibold text-[#FF5A64]"
           >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('register')}
-            className={`py-2 text-xs font-bold rounded-xl ${
-              mode === 'register' ? 'bg-[#064E3B] text-white dark:bg-[#34D399] dark:text-[#0B1613]' : ''
-            }`}
-          >
-            Register
-          </button>
-        </div>
-
-        {error && (
-          <p role="alert" className="text-xs font-semibold text-red-600 dark:text-red-400">
-            {error}
-          </p>
+            {errorInfo.message}
+          </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-sm">
-          {mode === 'register' && (
+        {infoBanner && step === 'otp' && (
+          <div
+            role="status"
+            className="p-3 rounded-2xl bg-emerald-950/40 border border-[#2FBF71]/50 text-xs text-[#2FBF71] font-semibold"
+          >
+            {infoBanner}
+          </div>
+        )}
+
+        {devTestOtp && step === 'otp' && (
+          <div className="p-3 rounded-xl bg-[#1F1F26] border border-[#2C2C34] text-xs text-[#CFD0D7]">
+            Local development test code: <strong className="font-mono text-[#F3F3F5]">{devTestOtp}</strong>
+          </div>
+        )}
+
+        {step === 'email' && (
+          <form onSubmit={handleSendOtp} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold mb-1" htmlFor="auth-name">Full Name</label>
+              <label className="block text-xs font-bold text-[#CFD0D7] mb-1.5" htmlFor="auth-email">
+                Email address
+              </label>
               <div className="relative">
-                <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50" />
+                <Mail className="w-4 h-4 text-[#8E909B] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
-                  id="auth-name"
+                  id="auth-email"
+                  type="email"
                   required
-                  value={form.full_name}
-                  onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-                  className="w-full pl-10 pr-3 py-2.5 rounded-xl card-surface"
-                  placeholder="Your name"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full min-h-[50px] pl-10 pr-4 py-2.5 rounded-2xl bg-[#0D0D10] border border-[#3A3A44] focus:border-[#E11D2E] focus:outline-none text-base text-[#F3F3F5]"
+                  placeholder="you@example.com"
                 />
               </div>
             </div>
-          )}
 
-          <div>
-            <label className="block text-xs font-bold mb-1" htmlFor="auth-email">Email</label>
-            <div className="relative">
-              <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50" />
+            <button
+              type="submit"
+              disabled={sending}
+              className="w-full min-h-[52px] rounded-2xl bg-[#E11D2E] hover:bg-[#c81828] disabled:opacity-60 text-white font-bold text-base inline-flex items-center justify-center gap-2 transition"
+            >
+              {sending && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>{sending ? 'Sending code...' : 'Send verification code'}</span>
+            </button>
+          </form>
+        )}
+
+        {step === 'otp' && (
+          <form onSubmit={handleVerifyOtp} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-[#CFD0D7] mb-1.5" htmlFor="auth-otp">
+                6-digit verification code
+              </label>
               <input
-                id="auth-email"
-                type="email"
+                id="auth-otp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
                 required
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                className="w-full pl-10 pr-3 py-2.5 rounded-xl card-surface"
-                placeholder="you@example.com"
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="123456"
+                className="w-full min-h-[56px] px-4 py-2.5 rounded-2xl bg-[#0D0D10] border border-[#3A3A44] focus:border-[#E11D2E] focus:outline-none text-center font-mono tracking-[0.45em] text-2xl font-bold text-[#F3F3F5]"
               />
             </div>
-          </div>
 
-          <div>
-            <label className="block text-xs font-bold mb-1" htmlFor="auth-pass">
-              Password {mode === 'register' ? '(min 8 characters)' : ''}
-            </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50" />
-              <input
-                id="auth-pass"
-                type="password"
-                required
-                minLength={mode === 'register' ? 8 : 1}
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-                className="w-full pl-10 pr-3 py-2.5 rounded-xl card-surface"
-                placeholder="••••••••"
-              />
+            <button
+              type="submit"
+              disabled={verifying || otp.length !== 6}
+              className="w-full min-h-[52px] rounded-2xl bg-[#E11D2E] hover:bg-[#c81828] disabled:opacity-60 text-white font-bold text-base inline-flex items-center justify-center gap-2 transition"
+            >
+              {verifying && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>{verifying ? 'Verifying...' : 'Verify & Continue'}</span>
+            </button>
+
+            <div className="flex items-center justify-between text-xs pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setStep('email');
+                  setOtp('');
+                  setErrorInfo(null);
+                }}
+                className="inline-flex items-center gap-1 text-[#B4B6C0] hover:text-[#F3F3F5]"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> Change email
+              </button>
+
+              {countdown > 0 ? (
+                <span className="text-[#8E909B]">Resend in {countdown}s</span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => handleSendOtp()}
+                  className="inline-flex items-center gap-1 font-bold text-[#FF5A64] hover:underline"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Resend code
+                </button>
+              )}
             </div>
+          </form>
+        )}
+
+        {step === 'verified' && (
+          <div className="py-4 text-center text-sm font-bold text-[#2FBF71]">
+            Verified! Opening your personal AaharNetra space...
           </div>
+        )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 rounded-xl bg-[#064E3B] dark:bg-[#34D399] text-[#F8F5ED] dark:text-[#0B1613] font-extrabold text-sm hover:opacity-95 transition"
-          >
-            {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
-          </button>
-        </form>
-
-        <div className="text-center text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
-          <Link to="/scan" className="font-bold text-[#064E3B] dark:text-[#34D399] hover:underline">
-            Continue as Guest & Scan Immediately →
+        <div className="pt-2 border-t border-[#2C2C34] text-center text-xs">
+          <Link to="/scan" className="font-bold text-[#FF5A64] hover:underline">
+            Continue as guest &amp; scan food right away →
           </Link>
         </div>
       </div>

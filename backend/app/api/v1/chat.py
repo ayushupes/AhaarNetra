@@ -111,8 +111,8 @@ def get_chat_session(
                 "role": m.role,
                 "content": m.content,
                 "citations": m.citations_json,
+                "suggested_actions": getattr(m, "suggested_actions_json", []) or [],
                 "agents_used": m.agents_used_json,
-                "provider_used": m.provider_used,
                 "created_at": m.created_at,
             }
             for m in msgs

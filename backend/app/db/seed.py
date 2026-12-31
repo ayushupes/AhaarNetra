@@ -10,6 +10,7 @@ from app.db.seed_data import (
     INGREDIENTS,
     PRODUCTS,
     RECALL_ALERTS,
+    RECIPES,
     REFERENCES,
     VERIFIED_AT,
 )
@@ -23,6 +24,7 @@ from app.models import (
     Product,
     ProductCategory,
     ProductRecall,
+    Recipe,
     RegulatoryStatus,
     ScientificReference,
     ScoringRuleVersion,
@@ -243,6 +245,31 @@ def seed_database(db: Session) -> None:
     for rec in RECALL_ALERTS:
         if not db.query(ProductRecall).filter_by(title=rec["title"]).first():
             db.add(ProductRecall(**rec))
+
+    # 6b. Homemade Verified Recipes
+    for r_data in RECIPES:
+        if not db.query(Recipe).filter_by(slug=r_data["slug"]).first():
+            db.add(
+                Recipe(
+                    slug=r_data["slug"],
+                    title=r_data["title"],
+                    title_hi=r_data.get("title_hi"),
+                    category_slug=r_data.get("category_slug", "packaged-foods"),
+                    goal_fit=r_data.get("goal_fit", "stay_healthy"),
+                    diet_tag=r_data.get("diet_tag", "vegetarian"),
+                    prep_time_minutes=r_data.get("prep_time_minutes", 10),
+                    servings=r_data.get("servings", 1),
+                    serving_label=r_data.get("serving_label", "1 bowl"),
+                    ingredients_json=r_data.get("ingredients", []),
+                    steps_json=r_data.get("steps", []),
+                    calories_per_serving=r_data.get("calories_per_serving"),
+                    protein_g=r_data.get("protein_g"),
+                    sugar_g=r_data.get("sugar_g"),
+                    sodium_mg=r_data.get("sodium_mg"),
+                    fiber_g=r_data.get("fiber_g"),
+                    is_verified=True,
+                )
+            )
 
     # 7. Scoring Rule Version
     if not db.query(ScoringRuleVersion).filter_by(version=RULE_VERSION).first():

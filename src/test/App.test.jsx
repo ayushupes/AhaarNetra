@@ -87,4 +87,28 @@ describe('Aahar_Netra UI & Accessibility Components', () => {
     expect(extractValidBarcodeFromText('Batch 1234567890123')).toBe(null);
     expect(typeof getZxingReader().decodeWithState).toBe('function');
   });
+
+  it('renders passwordless Email OTP login and Ahaar Avatar Voice Companion', async () => {
+    const authView = render(
+      <AppProvider>
+        <MemoryRouter initialEntries={['/auth']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProvider>
+    );
+    expect(await screen.findByText(/SIGN IN WITHOUT PASSWORDS/i)).toBeInTheDocument();
+    expect(screen.getByText(/Send verification code/i)).toBeInTheDocument();
+    authView.unmount();
+
+    render(
+      <AppProvider>
+        <MemoryRouter initialEntries={['/ahaar']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProvider>
+    );
+    expect(await screen.findByText(/WHAT'S ON YOUR/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Talk to Ahaar/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('img', { name: /Ahaar companion is/i }).length).toBeGreaterThan(0);
+  });
 });

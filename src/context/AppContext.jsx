@@ -4,6 +4,7 @@ import { SUPPORTED_LANGUAGES, translations } from '../translations/translations'
 import { isSoundEnabled, setSoundEnabledPref } from '../utils/feedback';
 import { adjustWaterForDate, getWaterByDate } from '../utils/intakeStorage';
 import { initAppTelemetry } from '../utils/analytics';
+import { supabaseSignOut } from '../services/supabaseClient';
 
 const AppContext = createContext(null);
 
@@ -79,12 +80,23 @@ export function AppProvider({ children }) {
     setSoundEnabledPref(val);
   }, []);
 
-  const adjustWater = useCallback((deltaMl) => {
-    const nextVal = adjustWaterForDate(deltaMl);
-    setTodayWaterMl(nextVal);
-    setIntakeVersion((v) => v + 1);
-    return nextVal;
-  }, []);
+  const adjustWater = useCallback(
+    (deltaMl) => {
+      const nextVal = adjustWaterForDate(deltaMl);
+      setTodayWaterMl(nextVal);
+      setIntakeVersion((v) => v + 1);
+      if (user) {
+        api
+          .post('/intake/water', { delta_ml: deltaMl })
+          .then((r) => {
+            if (typeof r.data?.water_ml === 'number') setTodayWaterMl(r.data.water_ml);
+          })
+          .catch(() => {});
+      }
+      return nextVal;
+    },
+    [user]
+  );
 
   const bumpIntakeVersion = useCallback(() => {
     setIntakeVersion((v) => v + 1);
@@ -132,6 +144,19 @@ export function AppProvider({ children }) {
     try {
       const res = await api.get('/auth/me');
       setUser(res.data);
+      const dbGoal = res.data?.nutrition_goal?.goal_type || res.data?.preferences?.weight_goal;
+      if (dbGoal) {
+        setGoalState(dbGoal);
+        localStorage.setItem('aahar_goal', dbGoal);
+      }
+      api
+        .get('/intake?days=1')
+        .then((ir) => {
+          if (typeof ir.data?.today_water_ml === 'number') {
+            setTodayWaterMl(ir.data.today_water_ml);
+          }
+        })
+        .catch(() => {});
     } catch {
       localStorage.removeItem('aahar_token');
       setUser(null);
@@ -147,10 +172,18 @@ export function AppProvider({ children }) {
   const loginSuccess = useCallback((token, userObj) => {
     localStorage.setItem('aahar_token', token);
     setUser(userObj);
+    const dbGoal = userObj?.nutrition_goal?.goal_type || userObj?.preferences?.weight_goal;
+    if (dbGoal) {
+      setGoalState(dbGoal);
+      localStorage.setItem('aahar_goal', dbGoal);
+    }
   }, []);
 
   const logout = useCallback(() => {
+    const sbTok = localStorage.getItem('aahar_supabase_token');
+    supabaseSignOut(sbTok);
     localStorage.removeItem('aahar_token');
+    localStorage.removeItem('aahar_supabase_token');
     setUser(null);
   }, []);
 

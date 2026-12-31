@@ -29,7 +29,8 @@ const QUICK_POPULAR = [
 const GOAL_META = {
   lose_fat: { label: 'Lose fat', calTarget: 1700, proteinTarget: 85, icon: Flame },
   build_muscle: { label: 'Build muscle', calTarget: 2400, proteinTarget: 110, icon: Dumbbell },
-  stay_healthy: { label: 'Stay healthy', calTarget: 2000, proteinTarget: 60, icon: Heart },
+  eat_better: { label: 'Eat better', calTarget: 2000, proteinTarget: 70, icon: Sparkles },
+  stay_healthy: { label: 'Stay healthy', calTarget: 2000, proteinTarget: 65, icon: Heart },
 };
 
 export default function Home() {
@@ -46,12 +47,25 @@ export default function Home() {
   }, [user]);
 
   const activeGoalKey = useMemo(() => {
+    const ng = user?.nutrition_goal?.goal_type;
     const pg = user?.preferences?.weight_goal;
-    if (pg === 'lose_fat' || pg === 'build_muscle' || pg === 'stay_healthy') return pg;
-    return goal || 'build_muscle';
+    const pick = ng || pg;
+    if (pick && GOAL_META[pick]) return pick;
+    return goal && GOAL_META[goal] ? goal : 'build_muscle';
   }, [user, goal]);
 
-  const goalInfo = GOAL_META[activeGoalKey] || GOAL_META.stay_healthy;
+  const goalInfo = useMemo(() => {
+    const base = GOAL_META[activeGoalKey] || GOAL_META.stay_healthy;
+    const ng = user?.nutrition_goal;
+    if (ng) {
+      return {
+        ...base,
+        calTarget: ng.daily_calories_kcal || base.calTarget,
+        proteinTarget: ng.daily_protein_g || base.proteinTarget,
+      };
+    }
+    return base;
+  }, [activeGoalKey, user]);
 
   useEffect(() => {
     if (user) {

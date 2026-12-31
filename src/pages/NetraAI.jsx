@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ArrowRight,
   Check,
   Copy,
   Dumbbell,
@@ -9,31 +10,37 @@ import {
   ImagePlus,
   MessageSquare,
   Mic,
+  MicOff,
   Package,
+  Plus,
   PlusCircle,
   RefreshCw,
+  Scale,
   Send,
   Sparkles,
   Square,
   ThumbsDown,
   ThumbsUp,
+  TrendingUp,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { API_BASE, api } from '../services/api';
+import { createVoiceProviders } from '../services/voiceProviders';
 import { useApp } from '../context/AppContext';
-import { getGuestFoodLogs, summarizeFoodLogs } from '../utils/intakeStorage';
-import { speakShort, stopSpeaking } from '../utils/feedback';
+import AhaarAvatar from '../components/AhaarAvatar';
+import { addGuestFoodLog, getGuestFoodLogs, summarizeFoodLogs } from '../utils/intakeStorage';
+import { isSoundEnabled, playFeedbackSound, setSoundEnabledPref } from '../utils/feedback';
 import { trackEvent } from '../utils/analytics';
 
 const STARTER_PROMPTS = [
-  { label: 'Can I eat Maggi today?', tag: 'Daily Fit' },
-  { label: 'How much protein do I have left today?', tag: 'Today Goal' },
   { label: 'What should I eat for dinner?', tag: 'Meal Idea' },
+  { label: 'How much protein is left today?', tag: 'Today Goal' },
+  { label: 'Can I eat Maggi every day?', tag: 'Daily Fit' },
+  { label: 'Give me a better alternative.', tag: 'Better Swap' },
   { label: 'Is this biscuit okay every day?', tag: 'Habit Check' },
-  { label: 'What can I eat instead for muscle building?', tag: 'Better Swap' },
-  { label: 'INS 621 क्या है और क्या यह रोज़ सुरक्षित है?', tag: 'हिन्दी' },
+  { label: 'INS 621 क्या है और क्या यह सुरक्षित है?', tag: 'हिन्दी' },
 ];
 
 const QUICK_PRODUCTS = [
@@ -45,7 +52,7 @@ const QUICK_PRODUCTS = [
 ];
 
 function FormattedMessage({ content }) {
-  if (!content) return <span className="text-[#8E909B]">Preparing a simple explanation...</span>;
+  if (!content) return <span className="text-[#8E909B]">Thinking...</span>;
   const lines = String(content).split(/\r?\n/);
 
   const renderInline = (text) => {
@@ -84,7 +91,9 @@ function FormattedMessage({ content }) {
           const body = trimmed.replace(/^[•-]\s*/, '');
           return (
             <div key={idx} className="flex items-start gap-2 pl-1">
-              <span className="text-[#FF5A64] font-bold mt-0.5" aria-hidden="true">•</span>
+              <span className="text-[#FF5A64] font-bold mt-0.5" aria-hidden="true">
+                •
+              </span>
               <span>{renderInline(body)}</span>
             </div>
           );
@@ -96,11 +105,17 @@ function FormattedMessage({ content }) {
 }
 
 export default function NetraAI() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { user, jurisdiction, goal } = useApp();
+  const { user, jurisdiction, goal, refreshIntake } = useApp();
 
   const barcodeParam = searchParams.get('barcode') || '';
   const productIdParam = searchParams.get('product_id') || '';
+
+  const providers = useMemo(() => createVoiceProviders({ apiClient: api, apiUrl: API_BASE }), []);
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   const [selectedBarcode, setSelectedBarcode] = useState(barcodeParam);
   const [aiLang, setAiLang] = useState('en');
@@ -113,12 +128,24 @@ export default function NetraAI() {
   const [imageTextContext, setImageTextContext] = useState('');
   const [ocrLoading, setOcrLoading] = useState(false);
   const [streaming, setStreaming] = useState(false);
-  const [listeningVoice, setListeningVoice] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
   const [lastUserMsg, setLastUserMsg] = useState('');
   const [copiedId, setCopiedId] = useState(null);
+  const [loggedActionKeys, setLoggedActionKeys] = useState({});
+
+  // Voice mode state machine: idle | listening | processing | speaking | interrupted | error
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [voiceState, setVoiceState] = useState('idle');
+  const [voiceTranscript, setVoiceTranscript] = useState('');
+  const [voiceReplyText, setVoiceReplyText] = useState('');
+  const [voiceError, setVoiceError] = useState('');
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [voiceMuted, setVoiceMuted] = useState(() => !isSoundEnabled());
+  const [micPermissionNeeded, setMicPermissionNeeded] = useState(false);
+
   const abortRef = useRef(null);
   const endOfChatRef = useRef(null);
+  const voiceTranscriptRef = useRef('');
 
   const [guestSessionId] = useState(() => {
     const k = 'aahar_guest_chat_id';
@@ -132,8 +159,11 @@ export default function NetraAI() {
 
   useEffect(() => {
     trackEvent('coach_opened');
-    return () => stopSpeaking();
-  }, []);
+    return () => {
+      providers.stt.stop();
+      providers.tts.stop();
+    };
+  }, [providers]);
 
   useEffect(() => {
     api
@@ -143,8 +173,17 @@ export default function NetraAI() {
   }, [guestSessionId, sessionId]);
 
   useEffect(() => {
-    endOfChatRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    endOfChatRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
   }, [messages.length, streaming]);
+
+  const avatarVisualState = useMemo(() => {
+    if (voiceState === 'listening') return 'listening';
+    if (voiceState === 'processing' || streaming) return 'thinking';
+    if (voiceState === 'speaking' || speakingMsgId) return 'speaking';
+    if (voiceState === 'error') return 'error';
+    if (Object.keys(loggedActionKeys).length > 0 && messages.length > 0) return 'success';
+    return 'idle';
+  }, [voiceState, streaming, speakingMsgId, loggedActionKeys, messages.length]);
 
   const loadSession = async (sid) => {
     try {
@@ -156,19 +195,22 @@ export default function NetraAI() {
           role: m.role,
           content: m.content,
           citations: m.citations || [],
+          suggested_actions: m.suggested_actions || [],
           follow_ups: [],
         }))
       );
       setShowMobileHistory(false);
     } catch {
-      // Ignore
+      // Ignore load error
     }
   };
 
   const handleNewChat = () => {
     abortRef.current?.abort();
-    stopSpeaking();
+    providers.stt.stop();
+    providers.tts.stop();
     setSpeakingMsgId(null);
+    setVoiceState('idle');
     setSessionId(null);
     setMessages([]);
     setImageTextContext('');
@@ -197,12 +239,13 @@ export default function NetraAI() {
   };
 
   const answerLocalRemainingStats = (text) => {
+    if (user) return null; // Authenticated users query live server database tools
     if (!/protein.*left|left.*protein|calories.*left|how much protein/i.test(text)) {
       return null;
     }
     const todayTotals = summarizeFoodLogs(getGuestFoodLogs()).today_totals;
-    const proteinTarget = goal === 'build_muscle' ? 110 : goal === 'lose_fat' ? 85 : 60;
-    const calTarget = goal === 'build_muscle' ? 2400 : goal === 'lose_fat' ? 1700 : 2000;
+    const proteinTarget = goal === 'build_muscle' ? 110 : goal === 'lose_fat' ? 70 : 60;
+    const calTarget = goal === 'build_muscle' ? 2400 : goal === 'lose_fat' ? 1750 : 2000;
     const protDone = todayTotals.protein_g || 0;
     const calDone = todayTotals.calories || 0;
     const protLeft = Math.max(0, Math.round((proteinTarget - protDone) * 10) / 10);
@@ -215,31 +258,65 @@ export default function NetraAI() {
         `• **Calories:** ${calDone} kcal logged — about **${calLeft} kcal left** toward ${calTarget} kcal.\n\n` +
         `**Ahaar suggests:** Add roasted chana, hung curd dip, paneer, dal, or unsweetened peanut butter to close your protein gap naturally.`,
       follow_ups: ['What should I eat for dinner?', 'Best high-protein snacks', 'Check Crunchy Peanut Butter'],
+      suggested_actions: [{ type: 'see_progress', label: 'See progress', route: '/tracker' }],
     };
   };
 
-  const sendMessage = async (textToSend) => {
+  const speakResponseText = (msgId, text, fromVoiceMode = false) => {
+    if (voiceMuted) {
+      if (fromVoiceMode) setVoiceState('idle');
+      return;
+    }
+    const langTag = aiLang === 'hi' ? 'hi-IN' : 'en-IN';
+    setSpeakingMsgId(msgId);
+    if (fromVoiceMode) setVoiceState('speaking');
+    trackEvent('voice_explanation_played', { target: 'ahaar_coach' });
+    providers.tts.speak(text, {
+      language: langTag,
+      onStart: () => {
+        if (fromVoiceMode) setVoiceState('speaking');
+      },
+      onAmplitude: (lvl) => setAudioLevel(lvl),
+      onEnd: () => {
+        setSpeakingMsgId(null);
+        setAudioLevel(0);
+        if (fromVoiceMode) setVoiceState('idle');
+      },
+      onError: () => {
+        setSpeakingMsgId(null);
+        setAudioLevel(0);
+        if (fromVoiceMode) setVoiceState('idle');
+      },
+    });
+  };
+
+  const sendMessage = async (textToSend, { speakReply = false } = {}) => {
     const text = (textToSend ?? input).trim();
     if (!text || streaming) return;
 
     setLastUserMsg(text);
     setInput('');
-    trackEvent('coach_message_sent', { lang: aiLang });
+    trackEvent('coach_message_sent', { lang: aiLang, voice: speakReply });
 
-    // Deterministic live progress check for "how much protein/calories do I have left?"
     const localProgressReply = answerLocalRemainingStats(text);
     if (localProgressReply) {
+      const aId = `a-${Date.now()}`;
       setMessages((prev) => [
         ...prev,
         { id: `u-${Date.now()}`, role: 'user', content: text },
         {
-          id: `a-${Date.now()}`,
+          id: aId,
           role: 'assistant',
           content: localProgressReply.summary,
           follow_ups: localProgressReply.follow_ups,
+          suggested_actions: localProgressReply.suggested_actions,
           citations: [],
         },
       ]);
+      if (speakReply) {
+        setVoiceReplyText(localProgressReply.summary);
+        speakResponseText(aId, localProgressReply.summary, true);
+      }
       return;
     }
 
@@ -247,93 +324,86 @@ export default function NetraAI() {
     setMessages((prev) => [
       ...prev,
       { id: `u-${Date.now()}`, role: 'user', content: text },
-      { id: tempAssistantId, role: 'assistant', content: '', citations: [], follow_ups: [] },
+      {
+        id: tempAssistantId,
+        role: 'assistant',
+        content: '',
+        citations: [],
+        follow_ups: [],
+        suggested_actions: [],
+      },
     ]);
     setStreaming(true);
+    if (speakReply) setVoiceState('processing');
 
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
-      const token = localStorage.getItem('aahar_token');
-      const response = await fetch(`${API_BASE}/chat/stream`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          message: text,
-          session_id: sessionId,
-          guest_session_id: guestSessionId,
-          barcode: selectedBarcode || null,
-          product_id: productIdParam ? Number(productIdParam) : null,
-          language: aiLang,
-          jurisdiction,
-          user_goal: goal || null,
-          include_scan_history: Boolean(user && includeHistory),
-          image_context_text: imageTextContext || null,
-        }),
+      const payload = await providers.agent.sendMessage({
+        message: text,
+        sessionId,
+        guestSessionId,
+        barcode: selectedBarcode || null,
+        productId: productIdParam ? Number(productIdParam) : null,
+        language: aiLang,
+        jurisdiction,
+        userGoal: goal || null,
+        includeScanHistory: Boolean(user && includeHistory),
+        imageContextText: imageTextContext || null,
         signal: controller.signal,
+        onChunk: (chunk) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === tempAssistantId ? { ...m, content: m.content + chunk } : m
+            )
+          );
+        },
       });
 
-      if (!response.ok || !response.body) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split('\n\n');
-        buffer = events.pop() || '';
-        for (const ev of events) {
-          if (!ev.startsWith('data: ')) continue;
-          const parsed = JSON.parse(ev.slice(6));
-          if (parsed.type === 'delta') {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === tempAssistantId ? { ...m, content: m.content + parsed.content } : m
-              )
-            );
-          } else if (parsed.type === 'done') {
-            const p = parsed.payload;
-            setSessionId(p.session_id);
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === tempAssistantId
-                  ? {
-                      id: p.message_id,
-                      role: 'assistant',
-                      content: p.answer,
-                      scientific_detail: p.scientific_detail,
-                      uncertainty_note: p.uncertainty_note,
-                      citations: p.citations || [],
-                      follow_ups: p.follow_ups || [],
-                    }
-                  : m
-              )
-            );
-          }
+      if (payload) {
+        setSessionId(payload.session_id);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === tempAssistantId
+              ? {
+                  id: payload.message_id,
+                  role: 'assistant',
+                  content: payload.answer,
+                  scientific_detail: payload.scientific_detail,
+                  uncertainty_note: payload.uncertainty_note,
+                  citations: payload.citations || [],
+                  follow_ups: payload.follow_ups || [],
+                  suggested_actions: payload.suggested_actions || [],
+                }
+              : m
+          )
+        );
+        if (speakReply) {
+          setVoiceReplyText(payload.answer);
+          speakResponseText(payload.message_id, payload.answer, true);
         }
       }
     } catch (err) {
       if (err.name !== 'AbortError') {
+        const errMsg = 'Ahaar could not connect right now. Check your internet or tap retry in a moment.';
         setMessages((prev) =>
           prev.map((m) =>
             m.id === tempAssistantId
               ? {
                   ...m,
-                  content: 'Ahaar could not connect right now. Check your internet or tap retry in a moment.',
-                  follow_ups: ['Try asking again', 'What should I eat for dinner?'],
+                  content: errMsg,
+                  follow_ups: ['What should I eat for dinner?', 'How much protein is left today?'],
                 }
               : m
           )
         );
+        if (speakReply) {
+          setVoiceError(errMsg);
+          setVoiceState('error');
+        }
+      } else if (speakReply) {
+        setVoiceState('interrupted');
       }
     } finally {
       setStreaming(false);
@@ -341,33 +411,139 @@ export default function NetraAI() {
     }
   };
 
-  const handleVoiceInput = () => {
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) return;
-    setListeningVoice(true);
-    const rec = new SpeechRec();
-    rec.lang = aiLang === 'hi' ? 'hi-IN' : 'en-IN';
-    rec.onresult = (e) => {
-      const transcript = e.results?.[0]?.[0]?.transcript;
-      if (transcript) {
-        setInput(transcript);
-        sendMessage(transcript);
-      }
-    };
-    rec.onend = () => setListeningVoice(false);
-    rec.onerror = () => setListeningVoice(false);
-    rec.start();
+  const openVoiceMode = () => {
+    setVoiceModalOpen(true);
+    setVoiceError('');
+    setMicPermissionNeeded(true);
   };
 
-  const toggleSpeak = (msgId, text) => {
+  const startVoiceListening = () => {
+    if (!providers.stt.isSupported()) {
+      setVoiceState('error');
+      setVoiceError('Speech recognition is not supported on this browser. You can type your question instead.');
+      return;
+    }
+
+    providers.tts.stop();
+    setSpeakingMsgId(null);
+    setMicPermissionNeeded(false);
+    setVoiceError('');
+    setVoiceTranscript('');
+    voiceTranscriptRef.current = '';
+    setVoiceState('listening');
+
+    providers.stt.start({
+      language: aiLang === 'hi' ? 'hi-IN' : 'en-IN',
+      onInterim: (txt) => {
+        setVoiceTranscript(txt);
+        voiceTranscriptRef.current = txt;
+      },
+      onFinal: (txt) => {
+        setVoiceTranscript(txt);
+        voiceTranscriptRef.current = txt;
+      },
+      onError: (code) => {
+        if (code === 'permission-denied') {
+          setVoiceState('error');
+          setVoiceError('Microphone access was denied. Enable mic permission in browser settings or use typing.');
+        } else if (code === 'no-speech') {
+          setVoiceState('error');
+          setVoiceError('No speech heard. Tap the microphone and try again.');
+        } else if (code === 'aborted') {
+          setVoiceState('interrupted');
+        } else {
+          setVoiceState('error');
+          setVoiceError('Could not hear clearly. Try again or type below.');
+        }
+      },
+      onEnd: (finalTxt) => {
+        const spoken = (finalTxt || voiceTranscriptRef.current || '').trim();
+        if (spoken) {
+          setInput(spoken);
+          sendMessage(spoken, { speakReply: true });
+        } else {
+          setVoiceState((prev) => (prev === 'listening' ? 'idle' : prev));
+        }
+      },
+    });
+  };
+
+  const stopAllVoiceActivity = () => {
+    providers.stt.stop();
+    providers.tts.stop();
+    abortRef.current?.abort();
+    setSpeakingMsgId(null);
+    setAudioLevel(0);
+    setVoiceState('interrupted');
+  };
+
+  const closeVoiceMode = () => {
+    stopAllVoiceActivity();
+    setVoiceState('idle');
+    setVoiceModalOpen(false);
+  };
+
+  const toggleMuteVoice = () => {
+    const nextMuted = !voiceMuted;
+    setVoiceMuted(nextMuted);
+    setSoundEnabledPref(!nextMuted);
+    if (nextMuted) {
+      providers.tts.stop();
+      setSpeakingMsgId(null);
+      if (voiceState === 'speaking') setVoiceState('idle');
+    }
+  };
+
+  const toggleSpeakMessage = (msgId, text) => {
     if (speakingMsgId === msgId) {
-      stopSpeaking();
+      providers.tts.stop();
       setSpeakingMsgId(null);
       return;
     }
-    setSpeakingMsgId(msgId);
-    trackEvent('voice_explanation_played', { target: 'ahaar_coach' });
-    speakShort(text, aiLang, () => setSpeakingMsgId(null));
+    speakResponseText(msgId, text, false);
+  };
+
+  const handleActionClick = async (msgId, action) => {
+    const key = `${msgId}-${action.type}`;
+    if (action.type === 'see_progress') {
+      navigate(action.route || '/tracker');
+      return;
+    }
+    if (action.type === 'change_quantity' || action.type === 'show_alternatives') {
+      if (action.route) navigate(action.route);
+      else if (action.barcode) navigate(`/product/${action.barcode}`);
+      return;
+    }
+    if (action.type === 'log_food' && action.product_id) {
+      try {
+        if (user) {
+          await api.post('/intake', {
+            product_id: action.product_id,
+            quantity_g_or_ml: 1,
+            unit: 'serving',
+            meal_type: action.meal_type || 'snacks',
+          });
+        } else {
+          addGuestFoodLog({
+            product_id: action.product_id,
+            product_name: 'Logged item',
+            quantity_g_or_ml: 30,
+            unit: 'serving',
+            meal_type: action.meal_type || 'snacks',
+            calories: 150,
+            protein_g: 4,
+            sugar_g: 2,
+            sodium_mg: 120,
+          });
+        }
+        refreshIntake?.();
+        playFeedbackSound('logged');
+        trackEvent('food_logged', { source: 'ahaar_coach' });
+        setLoggedActionKeys((prev) => ({ ...prev, [key]: true }));
+      } catch {
+        // Ignore duplicate click error
+      }
+    }
   };
 
   const copyResponse = (id, text) => {
@@ -378,7 +554,10 @@ export default function NetraAI() {
 
   const sendFeedback = async (msgId, rating) => {
     try {
-      await api.post('/chat/feedback', { message_id: typeof msgId === 'number' ? msgId : null, rating });
+      await api.post('/chat/feedback', {
+        message_id: typeof msgId === 'number' ? msgId : null,
+        rating,
+      });
     } catch {
       // Ignore
     }
@@ -393,14 +572,21 @@ export default function NetraAI() {
       <aside className="lg:col-span-4 space-y-4">
         <div className="rounded-3xl bg-[#17171C] border border-[#2C2C34] p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <h1 className="font-display font-bold uppercase text-[32px] leading-none text-[#F3F3F5] flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-[#E11D2E]" aria-hidden="true" />
-                <span>ASK <span className="text-[#E11D2E]">AHAAR</span></span>
-              </h1>
-              <p className="text-[13px] text-[#B4B6C0] mt-0.5">
-                Your personal food &amp; nutrition companion
-              </p>
+            <div className="flex items-center gap-3">
+              <AhaarAvatar
+                state={avatarVisualState}
+                audioLevel={audioLevel}
+                size={48}
+                reducedMotion={reducedMotion}
+              />
+              <div>
+                <h1 className="font-display font-bold uppercase text-[30px] leading-none text-[#F3F3F5] flex items-center gap-1.5">
+                  <span>ASK <span className="text-[#E11D2E]">AHAAR</span></span>
+                </h1>
+                <p className="text-[12px] text-[#B4B6C0]">
+                  Personal food &amp; nutrition companion
+                </p>
+              </div>
             </div>
             <div className="flex items-center gap-1.5">
               <button
@@ -420,6 +606,15 @@ export default function NetraAI() {
               </button>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={openVoiceMode}
+            className="w-full min-h-[48px] px-4 rounded-2xl bg-[#2A1216] border border-[#E11D2E] text-[#F3F3F5] hover:bg-[#E11D2E] hover:text-white font-bold text-[14px] flex items-center justify-center gap-2 transition"
+          >
+            <Mic className="w-4 h-4" />
+            <span>Talk to Ahaar (Voice Mode)</span>
+          </button>
 
           {/* Language Pills */}
           <div className="grid grid-cols-3 gap-1.5 bg-[#0D0D10] p-1 rounded-xl border border-[#2C2C34]">
@@ -530,31 +725,35 @@ export default function NetraAI() {
         </div>
       </aside>
 
-      {/* Main Conversational Coach Panel */}
+      {/* Main Conversational Companion Panel */}
       <section className="lg:col-span-8 rounded-3xl bg-[#17171C] border border-[#2C2C34] p-4 sm:p-6 flex flex-col min-h-[70vh]">
         <div className="flex-1 space-y-4 overflow-y-auto pb-4 pr-1">
           {messages.length === 0 && (
-            <div className="py-5 sm:py-8 text-center space-y-5 max-w-xl mx-auto">
-              <button
-                type="button"
-                onClick={handleVoiceInput}
-                className={`min-h-[56px] px-6 py-3 rounded-2xl inline-flex items-center justify-center gap-2.5 font-bold text-sm border transition ${
-                  listeningVoice
-                    ? 'bg-[#E11D2E] border-[#FF5A64] text-white animate-pulse'
-                    : 'bg-[#2A1216] border-[#E11D2E] text-[#F3F3F5] hover:bg-[#E11D2E] hover:text-white'
-                }`}
-              >
-                <Mic className="w-5 h-5" />
-                <span>{listeningVoice ? 'Listening...' : 'बोलकर पूछें / Ask by voice'}</span>
-              </button>
+            <div className="py-5 sm:py-7 text-center space-y-5 max-w-xl mx-auto">
+              <div className="flex flex-col items-center gap-3">
+                <AhaarAvatar
+                  state={avatarVisualState}
+                  audioLevel={audioLevel}
+                  size={76}
+                  reducedMotion={reducedMotion}
+                />
+                <div className="space-y-1">
+                  <h2 className="font-display font-bold uppercase text-3xl sm:text-4xl text-[#F3F3F5] leading-none">
+                    WHAT&apos;S ON YOUR <span className="text-[#E11D2E]">MIND?</span>
+                  </h2>
+                  <p className="text-[15px] sm:text-[16px] text-[#CFD0D7] leading-relaxed">
+                    Ask in plain English, Hindi, or Hinglish—check today&apos;s protein, plan dinner, or inspect a food label.
+                  </p>
+                </div>
 
-              <div className="space-y-1.5">
-                <h2 className="font-display font-bold uppercase text-3xl sm:text-4xl text-[#F3F3F5] leading-none">
-                  TALK TO <span className="text-[#E11D2E]">AHAAR</span>
-                </h2>
-                <p className="text-[15px] sm:text-[16px] text-[#CFD0D7] leading-relaxed">
-                  Ask in plain English, Hindi, or Hinglish—whether a snack fits your day, what to eat for dinner, or what a label ingredient means.
-                </p>
+                <button
+                  type="button"
+                  onClick={openVoiceMode}
+                  className="min-h-[54px] px-6 py-3 rounded-2xl inline-flex items-center justify-center gap-2.5 font-bold text-sm border bg-[#2A1216] border-[#E11D2E] text-[#F3F3F5] hover:bg-[#E11D2E] hover:text-white transition"
+                >
+                  <Mic className="w-5 h-5" />
+                  <span>बोलकर पूछें / Talk to Ahaar</span>
+                </button>
               </div>
 
               <div className="grid sm:grid-cols-2 gap-2.5 text-left">
@@ -597,6 +796,44 @@ export default function NetraAI() {
                     <FormattedMessage content={m.content} />
                   )}
 
+                  {/* In-message Action Buttons */}
+                  {m.role === 'assistant' && m.suggested_actions?.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {m.suggested_actions.map((action, aIdx) => {
+                        const actionKey = `${m.id}-${action.type}`;
+                        const done = Boolean(loggedActionKeys[actionKey]);
+                        const IconComp =
+                          action.type === 'log_food'
+                            ? done
+                              ? Check
+                              : Plus
+                            : action.type === 'change_quantity'
+                            ? Scale
+                            : action.type === 'see_progress'
+                            ? TrendingUp
+                            : ArrowRight;
+                        return (
+                          <button
+                            key={aIdx}
+                            type="button"
+                            disabled={done}
+                            onClick={() => handleActionClick(m.id, action)}
+                            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-[13px] font-bold inline-flex items-center gap-1.5 border transition ${
+                              done
+                                ? 'bg-[#173624] border-[#2FBF71] text-[#2FBF71]'
+                                : action.type === 'log_food'
+                                ? 'bg-[#E11D2E] border-[#E11D2E] text-white hover:bg-[#c81828]'
+                                : 'bg-[#17171C] border-[#3A3A44] text-[#F3F3F5] hover:border-[#E11D2E]'
+                            }`}
+                          >
+                            <IconComp className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{done ? 'Added to today' : action.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   {m.role === 'assistant' && m.scientific_detail && (
                     <details className="text-[14px] pt-2 border-t border-[#2C2C34]">
                       <summary className="cursor-pointer font-bold text-[#FF5A64]">
@@ -634,7 +871,7 @@ export default function NetraAI() {
                     <div className="flex items-center gap-2 pt-1 text-[#B4B6C0]">
                       <button
                         type="button"
-                        onClick={() => toggleSpeak(m.id, m.content)}
+                        onClick={() => toggleSpeakMessage(m.id, m.content)}
                         aria-label="Listen"
                         className="min-h-[36px] px-2.5 rounded-lg bg-[#17171C] border border-[#2C2C34] text-xs font-bold text-[#F3F3F5] inline-flex items-center gap-1.5"
                       >
@@ -735,13 +972,9 @@ export default function NetraAI() {
 
           <button
             type="button"
-            onClick={handleVoiceInput}
-            aria-label="Ask by voice"
-            className={`min-w-[48px] min-h-[48px] rounded-xl border flex items-center justify-center transition ${
-              listeningVoice
-                ? 'bg-[#E11D2E] border-[#FF5A64] text-white'
-                : 'bg-[#1F1F26] border-[#2C2C34] hover:border-[#E11D2E] text-[#FF5A64]'
-            }`}
+            onClick={openVoiceMode}
+            aria-label="Open Ahaar voice mode"
+            className="min-w-[48px] min-h-[48px] rounded-xl border bg-[#1F1F26] border-[#2C2C34] hover:border-[#E11D2E] text-[#FF5A64] flex items-center justify-center transition"
           >
             <Mic className="w-5 h-5" />
           </button>
@@ -776,6 +1009,123 @@ export default function NetraAI() {
           )}
         </form>
       </section>
+
+      {/* Dedicated Voice Mode Modal */}
+      {voiceModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="voice-mode-title"
+          className="fixed inset-0 z-50 bg-[#0B0B0F]/95 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-3xl bg-[#17171C] border border-[#2C2C34] p-6 space-y-6 text-center shadow-2xl">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-bold uppercase tracking-wider text-[#FF5A64] flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                Voice Companion
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleMuteVoice}
+                  aria-label={voiceMuted ? 'Unmute Ahaar voice' : 'Mute Ahaar voice'}
+                  className="min-w-[42px] min-h-[42px] rounded-xl bg-[#1F1F26] border border-[#2C2C34] flex items-center justify-center text-[#CFD0D7]"
+                >
+                  {voiceMuted ? <VolumeX className="w-4 h-4 text-[#F0444F]" /> : <Volume2 className="w-4 h-4 text-[#2FBF71]" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={closeVoiceMode}
+                  aria-label="Close voice mode"
+                  className="min-w-[42px] min-h-[42px] rounded-xl bg-[#1F1F26] border border-[#2C2C34] flex items-center justify-center text-[#CFD0D7]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-center gap-4">
+              <AhaarAvatar
+                state={voiceState === 'interrupted' ? 'idle' : voiceState}
+                audioLevel={audioLevel}
+                size={128}
+                reducedMotion={reducedMotion}
+              />
+
+              <div>
+                <h2 id="voice-mode-title" className="font-display font-bold uppercase text-3xl text-[#F3F3F5]">
+                  {voiceState === 'listening'
+                    ? 'Listening...'
+                    : voiceState === 'processing'
+                    ? 'Ahaar is thinking...'
+                    : voiceState === 'speaking'
+                    ? 'Ahaar is speaking'
+                    : voiceState === 'interrupted'
+                    ? 'Paused'
+                    : voiceState === 'error'
+                    ? 'Voice issue'
+                    : 'Talk to Ahaar'}
+                </h2>
+
+                {micPermissionNeeded && voiceState === 'idle' && (
+                  <p className="text-[14px] text-[#B4B6C0] mt-2 leading-relaxed">
+                    Microphone access is used only when you tap <strong>Speak</strong> so Ahaar can hear your food question. Audio stays private.
+                  </p>
+                )}
+
+                {voiceTranscript && (
+                  <p className="mt-3 text-[15px] text-[#F3F3F5] bg-[#1F1F26] border border-[#2C2C34] rounded-2xl px-4 py-2.5">
+                    &ldquo;{voiceTranscript}&rdquo;
+                  </p>
+                )}
+
+                {voiceReplyText && voiceState !== 'listening' && (
+                  <div className="mt-3 max-h-40 overflow-y-auto text-left bg-[#0D0D10] border border-[#2C2C34] rounded-2xl p-3.5 text-[14px] text-[#CFD0D7]">
+                    <FormattedMessage content={voiceReplyText} />
+                  </div>
+                )}
+
+                {voiceError && (
+                  <p className="mt-3 text-[14px] text-[#F0444F] bg-[#2A1216] border border-[#F0444F]/40 rounded-xl px-3.5 py-2">
+                    {voiceError}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {voiceState === 'listening' || voiceState === 'speaking' || voiceState === 'processing' ? (
+                <button
+                  type="button"
+                  onClick={stopAllVoiceActivity}
+                  className="min-h-[54px] px-6 rounded-2xl bg-[#F0444F] hover:bg-[#d93640] text-white font-bold inline-flex items-center gap-2 transition"
+                >
+                  <Square className="w-5 h-5" />
+                  <span>Stop</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startVoiceListening}
+                  className="min-h-[54px] px-7 rounded-2xl bg-[#E11D2E] hover:bg-[#c81828] text-white font-bold inline-flex items-center gap-2 transition"
+                >
+                  <Mic className="w-5 h-5" />
+                  <span>{voiceError ? 'Try Again' : 'Tap to Speak'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={closeVoiceMode}
+                className="min-h-[54px] px-5 rounded-2xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E] text-[#CFD0D7] font-bold inline-flex items-center gap-2 transition"
+              >
+                <MicOff className="w-4 h-4" />
+                <span>Type instead</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

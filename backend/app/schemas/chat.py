@@ -22,6 +22,15 @@ class CitationOut(BaseModel):
     snippet: str | None = None
 
 
+class SuggestedActionOut(BaseModel):
+    type: Literal["log_food", "show_alternatives", "change_quantity", "see_progress"]
+    label: str
+    barcode: str | None = None
+    product_id: int | None = None
+    meal_type: str | None = None
+    route: str | None = None
+
+
 class ChatResponse(BaseModel):
     session_id: int
     message_id: int
@@ -31,6 +40,7 @@ class ChatResponse(BaseModel):
     uncertainty_note: str | None = None
     citations: list[CitationOut] = Field(default_factory=list)
     follow_ups: list[str] = Field(default_factory=list)
+    suggested_actions: list[SuggestedActionOut] = Field(default_factory=list)
     agents_used: list[str] = Field(default_factory=list)
     provider_used: str
     tokens_used: int = 0

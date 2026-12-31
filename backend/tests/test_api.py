@@ -159,7 +159,7 @@ def test_netra_ai_and_knowledge_center(client):
     )
     assert greet_res.status_code == 200
     greet_body = greet_res.json()
-    assert "Netra AI" in greet_body["answer"]
+    assert "Ahaar" in greet_body["answer"]
     assert len(greet_body.get("follow_ups", [])) >= 1
     sid = greet_body["session_id"]
 
@@ -250,3 +250,96 @@ def test_auth_consent_personalization_export_delete_and_admin_rbac(client):
     )
     assert adm_ok.status_code == 200
     assert adm_ok.json()["counts"]["products"] >= 10
+
+
+def test_email_otp_persistent_goals_summaries_recipes_and_ahaar_tools(client):
+    # 1. Passwordless Email OTP flow
+    send_res = client.post("/api/v1/auth/otp/send", json={"email": "otpuser@example.com"})
+    assert send_res.status_code == 200
+    dev_otp = send_res.json().get("dev_test_otp")
+    assert dev_otp and len(dev_otp) == 6
+
+    bad_verify = client.post(
+        "/api/v1/auth/otp/verify",
+        json={"email": "otpuser@example.com", "otp": "000000"},
+    )
+    assert bad_verify.status_code == 400
+
+    ok_verify = client.post(
+        "/api/v1/auth/otp/verify",
+        json={"email": "otpuser@example.com", "otp": dev_otp},
+    )
+    assert ok_verify.status_code == 200
+    verify_body = ok_verify.json()
+    assert verify_body["requires_onboarding"] is True
+    headers = {"Authorization": f"Bearer {verify_body['access_token']}"}
+
+    # 2. Persistent onboarding + NutritionGoal update
+    prof_res = client.put(
+        "/api/v1/auth/profile",
+        headers=headers,
+        json={
+            "full_name": "Aarav Sharma",
+            "preferred_language": "en",
+            "onboarding_completed": True,
+            "preferences": {
+                "fitness_goals": ["build_muscle"],
+                "weight_goal": "build_muscle",
+                "is_vegetarian": True,
+                "health_consent_given": True,
+            },
+            "nutrition_goal": {
+                "goal_type": "build_muscle",
+                "daily_calories_kcal": 2400,
+                "daily_protein_g": 110,
+                "daily_sugar_g": 30,
+                "daily_sodium_mg": 2200,
+                "daily_fiber_g": 32,
+                "daily_water_ml": 3000,
+                "diet_type": "vegetarian",
+            },
+        },
+    )
+    assert prof_res.status_code == 200
+    assert prof_res.json()["nutrition_goal"]["daily_protein_g"] == 110.0
+
+    # 3. Verified Recipes & Intake + Water + DailyNutritionSummary
+    recipes_res = client.get("/api/v1/recipes")
+    assert recipes_res.status_code == 200
+    assert len(recipes_res.json()) >= 3
+
+    pb_detail = client.get("/api/v1/products/barcode/8906064651015").json()
+    pb_id = pb_detail["product"]["id"]
+
+    log_res = client.post(
+        "/api/v1/intake",
+        headers=headers,
+        json={"product_id": pb_id, "quantity_g_or_ml": 1, "unit": "serving", "meal_type": "breakfast"},
+    )
+    assert log_res.status_code in {200, 201}
+
+    water_res = client.post("/api/v1/intake/water", headers=headers, json={"delta_ml": 500})
+    assert water_res.status_code == 200
+    assert water_res.json()["water_ml"] == 500
+
+    # 4. Ahaar Agent Tool context ("How much protein is left today?" & "What should I eat for dinner?")
+    rem_chat = client.post(
+        "/api/v1/chat",
+        headers=headers,
+        json={"message": "How much protein is left today?", "language": "en"},
+    )
+    assert rem_chat.status_code == 200
+    rem_body = rem_chat.json()
+    assert "Today's Nutrition Balance" in rem_body["answer"]
+    assert "110" in rem_body["answer"]
+    assert any(a["type"] == "see_progress" for a in rem_body.get("suggested_actions", []))
+
+    dinner_chat = client.post(
+        "/api/v1/chat",
+        headers=headers,
+        json={"message": "What should I eat for dinner?", "language": "en"},
+    )
+    assert dinner_chat.status_code == 200
+    dinner_body = dinner_chat.json()
+    assert "Verified Meal & Recipe Options" in dinner_body["answer"]
+    assert "Meal Planning Tool" in dinner_body["agents_used"]

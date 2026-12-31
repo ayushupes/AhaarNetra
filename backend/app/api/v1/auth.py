@@ -1,7 +1,16 @@
-from datetime import datetime, timezone
+import hashlib
+import hmac
+import secrets
+import smtplib
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+
+import httpx
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.rate_limit import enforce_rate_limit
 from app.core.security import (
     create_access_token,
@@ -13,7 +22,10 @@ from app.db.session import get_db
 from app.models import (
     AuditLog,
     DailyIntakeLog,
+    DailyNutritionSummary,
+    EmailOtpChallenge,
     Favorite,
+    NutritionGoal,
     ScanHistory,
     ShoppingListItem,
     User,
@@ -22,6 +34,10 @@ from app.models import (
 )
 from app.schemas.auth import (
     AuthResponse,
+    EmailOtpSendRequest,
+    EmailOtpVerifyRequest,
+    NutritionGoalOut,
+    SupabaseExchangeRequest,
     UserLoginRequest,
     UserOut,
     UserPreferenceOut,
@@ -30,6 +46,47 @@ from app.schemas.auth import (
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication & Privacy"])
+
+GOAL_DEFAULTS = {
+    "lose_fat": {"cal": 1700, "prot": 85.0, "sugar": 20.0, "sod": 1800.0, "fiber": 32.0, "water": 2500},
+    "build_muscle": {"cal": 2400, "prot": 110.0, "sugar": 25.0, "sod": 2000.0, "fiber": 32.0, "water": 3000},
+    "eat_better": {"cal": 2000, "prot": 70.0, "sugar": 22.0, "sod": 1900.0, "fiber": 32.0, "water": 2500},
+    "stay_healthy": {"cal": 2000, "prot": 65.0, "sugar": 25.0, "sod": 2000.0, "fiber": 30.0, "water": 2500},
+}
+
+
+def _hash_otp(email: str, code: str) -> str:
+    settings = get_settings()
+    msg = f"{email.lower().strip()}:{code.strip()}".encode("utf-8")
+    return hmac.new(settings.secret_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+
+
+def _send_otp_via_smtp(recipient_email: str, code: str) -> bool:
+    settings = get_settings()
+    if not (settings.smtp_host and settings.smtp_from_email):
+        return False
+    msg = EmailMessage()
+    msg["Subject"] = "Your AaharNetra verification code"
+    msg["From"] = settings.smtp_from_email
+    msg["To"] = recipient_email
+    msg.set_content(
+        f"Your 6-digit AaharNetra verification code is: {code}\n\n"
+        "This code expires in 10 minutes. Never share this code with anyone."
+    )
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
+        server.starttls()
+        if settings.smtp_user and settings.smtp_password:
+            server.login(settings.smtp_user, settings.smtp_password)
+        server.send_message(msg)
+    return True
+
+
+def _ensure_user_goal_and_pref(db: Session, user: User) -> None:
+    if not user.preferences:
+        db.add(UserPreference(user_id=user.id, health_consent_given=False))
+    if not user.nutrition_goal:
+        db.add(NutritionGoal(user_id=user.id, goal_type="stay_healthy"))
+    db.flush()
 
 
 def _serialize_user(user: User) -> UserOut:
@@ -53,6 +110,19 @@ def _serialize_user(user: User) -> UserOut:
             health_consent_at=p.health_consent_at,
             scan_history_ai_consent=p.scan_history_ai_consent,
         )
+    goal_out = None
+    if user.nutrition_goal:
+        g = user.nutrition_goal
+        goal_out = NutritionGoalOut(
+            goal_type=g.goal_type,
+            daily_calories_kcal=g.daily_calories_kcal,
+            daily_protein_g=g.daily_protein_g,
+            daily_sugar_g=g.daily_sugar_g,
+            daily_sodium_mg=g.daily_sodium_mg,
+            daily_fiber_g=g.daily_fiber_g,
+            daily_water_ml=g.daily_water_ml,
+            diet_type=g.diet_type,
+        )
     return UserOut(
         id=user.id,
         email=user.email,
@@ -66,6 +136,281 @@ def _serialize_user(user: User) -> UserOut:
         onboarding_completed=user.onboarding_completed,
         created_at=user.created_at,
         preferences=pref_out,
+        nutrition_goal=goal_out,
+    )
+
+
+@router.post("/otp/send")
+async def send_email_otp(
+    payload: EmailOtpSendRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    enforce_rate_limit(request, bucket="auth_otp_send", limit=10)
+    settings = get_settings()
+    email = payload.email.lower().strip()
+
+    # 1. If Supabase Auth is configured server-side, delegate OTP delivery cleanly
+    if settings.supabase_url and settings.supabase_anon_key:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    f"{settings.supabase_url.rstrip('/')}/auth/v1/otp",
+                    headers={
+                        "apikey": settings.supabase_anon_key,
+                        "Content-Type": "application/json",
+                    },
+                    json={"email": email, "create_user": True},
+                )
+            if resp.status_code in {200, 204}:
+                return {
+                    "status": "sent",
+                    "provider": "supabase",
+                    "expires_in_seconds": 600,
+                    "resend_after_seconds": 60,
+                    "message": "Verification code sent to your email.",
+                }
+        except Exception:
+            pass
+
+    # 2. Server-side hashed 6-digit OTP fallback (10-minute TTL, hashed via HMAC-SHA256)
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+
+    db.query(EmailOtpChallenge).filter(
+        EmailOtpChallenge.email == email,
+        EmailOtpChallenge.consumed_at.is_(None),
+    ).update({"consumed_at": datetime.now(timezone.utc)})
+
+    challenge = EmailOtpChallenge(
+        email=email,
+        code_hash=_hash_otp(email, code),
+        expires_at=expires_at,
+        attempts=0,
+    )
+    db.add(challenge)
+    db.commit()
+
+    sent_smtp = False
+    try:
+        sent_smtp = _send_otp_via_smtp(email, code)
+    except Exception:
+        sent_smtp = False
+
+    if not sent_smtp and settings.environment in {"production", "staging"}:
+        raise HTTPException(
+            status_code=503,
+            detail="Email delivery is not configured on the server yet. Please configure Supabase Auth or SMTP.",
+        )
+
+    res = {
+        "status": "sent",
+        "provider": "smtp" if sent_smtp else "local_dev",
+        "expires_in_seconds": 600,
+        "resend_after_seconds": 60,
+        "message": "Verification code sent to your email.",
+    }
+    # Never expose OTP codes outside local development/test
+    if not sent_smtp and settings.environment in {"development", "test"}:
+        res["dev_test_otp"] = code
+    return res
+
+
+@router.post("/otp/verify", response_model=AuthResponse)
+async def verify_email_otp(
+    payload: EmailOtpVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    enforce_rate_limit(request, bucket="auth_otp_verify", limit=20)
+    settings = get_settings()
+    email = payload.email.lower().strip()
+    otp = payload.otp.strip()
+    supabase_uid = None
+
+    # 1. Try Supabase Auth verification if configured
+    verified = False
+    if settings.supabase_url and settings.supabase_anon_key:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    f"{settings.supabase_url.rstrip('/')}/auth/v1/verify",
+                    headers={
+                        "apikey": settings.supabase_anon_key,
+                        "Content-Type": "application/json",
+                    },
+                    json={"email": email, "token": otp, "type": "email"},
+                )
+            if resp.status_code == 200:
+                verified = True
+                sb_user = resp.json().get("user") or {}
+                supabase_uid = sb_user.get("id")
+        except Exception:
+            pass
+
+    # 2. Verify local HMAC-SHA256 OTP challenge
+    if not verified:
+        challenge = (
+            db.query(EmailOtpChallenge)
+            .filter(
+                EmailOtpChallenge.email == email,
+                EmailOtpChallenge.consumed_at.is_(None),
+            )
+            .order_by(EmailOtpChallenge.id.desc())
+            .first()
+        )
+        if not challenge:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "OTP_INVALID", "message": "No active code found. Please request a new code."},
+            )
+        exp = challenge.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) > exp:
+            challenge.consumed_at = datetime.now(timezone.utc)
+            db.commit()
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "OTP_EXPIRED", "message": "This verification code has expired. Tap Resend code."},
+            )
+        if challenge.attempts >= 5:
+            raise HTTPException(
+                status_code=429,
+                detail={"code": "OTP_LOCKED", "message": "Too many incorrect attempts. Please request a new code."},
+            )
+
+        if not hmac.compare_digest(challenge.code_hash, _hash_otp(email, otp)):
+            challenge.attempts += 1
+            db.commit()
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "OTP_INCORRECT", "message": "Incorrect verification code. Please check and try again."},
+            )
+
+        challenge.consumed_at = datetime.now(timezone.utc)
+        verified = True
+
+    # 3. Retrieve or provision persistent user profile
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        fallback_name = email.split("@", 1)[0].replace(".", " ").title()[:80] or "Aahar Member"
+        user = User(
+            email=email,
+            supabase_uid=supabase_uid,
+            full_name=fallback_name,
+            password_hash="!otp-only",
+            role="user",
+            preferred_language=payload.preferred_language,
+            preferred_jurisdiction=payload.preferred_jurisdiction,
+            onboarding_completed=False,
+        )
+        db.add(user)
+        db.flush()
+    elif supabase_uid and not user.supabase_uid:
+        user.supabase_uid = supabase_uid
+
+    _ensure_user_goal_and_pref(db, user)
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="user.otp_verified",
+            resource_type="user",
+            resource_id=str(user.id),
+            ip_address=request.client.host if request.client else None,
+        )
+    )
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token(str(user.id), role=user.role)
+    return AuthResponse(
+        access_token=token,
+        requires_onboarding=not user.onboarding_completed,
+        user=_serialize_user(user),
+    )
+
+
+@router.post("/supabase/exchange", response_model=AuthResponse)
+async def exchange_supabase_token(
+    payload: SupabaseExchangeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Exchange a valid Supabase Auth JWT (from frontend Supabase Email OTP) for a backend session."""
+    enforce_rate_limit(request, bucket="auth_supabase_exchange", limit=30)
+    settings = get_settings()
+    sb_uid = None
+    email = None
+
+    if settings.supabase_jwt_secret:
+        try:
+            decoded = jwt.decode(
+                payload.supabase_access_token,
+                settings.supabase_jwt_secret,
+                algorithms=["HS256"],
+                options={"verify_aud": False},
+            )
+            sb_uid = decoded.get("sub")
+            email = (decoded.get("email") or "").lower().strip()
+        except jwt.InvalidTokenError as exc:
+            raise HTTPException(status_code=401, detail="Invalid or expired Supabase session.") from exc
+    elif settings.supabase_url and settings.supabase_anon_key:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.get(
+                    f"{settings.supabase_url.rstrip('/')}/auth/v1/user",
+                    headers={
+                        "apikey": settings.supabase_anon_key,
+                        "Authorization": f"Bearer {payload.supabase_access_token}",
+                    },
+                )
+            if resp.status_code != 200:
+                raise HTTPException(status_code=401, detail="Could not verify Supabase session.")
+            data = resp.json()
+            sb_uid = data.get("id")
+            email = (data.get("email") or "").lower().strip()
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="Unable to reach Supabase auth service.") from exc
+    else:
+        raise HTTPException(status_code=503, detail="Supabase Auth is not configured on backend.")
+
+    if not email:
+        raise HTTPException(status_code=400, detail="Supabase user record did not include an email.")
+
+    user = None
+    if sb_uid:
+        user = db.query(User).filter(User.supabase_uid == sb_uid).first()
+    if not user:
+        user = db.query(User).filter(User.email == email).first()
+    if not user:
+        fallback_name = email.split("@", 1)[0].replace(".", " ").title()[:80] or "Aahar Member"
+        user = User(
+            email=email,
+            supabase_uid=sb_uid,
+            full_name=fallback_name,
+            password_hash="!otp-only",
+            role="user",
+            preferred_language=payload.preferred_language,
+            preferred_jurisdiction=payload.preferred_jurisdiction,
+            onboarding_completed=False,
+        )
+        db.add(user)
+        db.flush()
+    elif sb_uid and not user.supabase_uid:
+        user.supabase_uid = sb_uid
+
+    _ensure_user_goal_and_pref(db, user)
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token(str(user.id), role=user.role)
+    return AuthResponse(
+        access_token=token,
+        requires_onboarding=not user.onboarding_completed,
+        user=_serialize_user(user),
     )
 
 
@@ -86,7 +431,7 @@ def register(payload: UserRegisterRequest, request: Request, db: Session = Depen
     )
     db.add(user)
     db.flush()
-    db.add(UserPreference(user_id=user.id, health_consent_given=False))
+    _ensure_user_goal_and_pref(db, user)
     db.add(
         AuditLog(
             actor_user_id=user.id,
@@ -100,7 +445,7 @@ def register(payload: UserRegisterRequest, request: Request, db: Session = Depen
     db.refresh(user)
 
     token = create_access_token(str(user.id), role=user.role)
-    return AuthResponse(access_token=token, user=_serialize_user(user))
+    return AuthResponse(access_token=token, requires_onboarding=not user.onboarding_completed, user=_serialize_user(user))
 
 
 @router.post("/login", response_model=AuthResponse)
@@ -111,12 +456,18 @@ def login(payload: UserLoginRequest, request: Request, db: Session = Depends(get
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
+    _ensure_user_goal_and_pref(db, user)
+    db.commit()
+    db.refresh(user)
     token = create_access_token(str(user.id), role=user.role)
-    return AuthResponse(access_token=token, user=_serialize_user(user))
+    return AuthResponse(access_token=token, requires_onboarding=not user.onboarding_completed, user=_serialize_user(user))
 
 
 @router.get("/me", response_model=UserOut)
-def get_me(current_user: User = Depends(get_current_user)):
+def get_me(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _ensure_user_goal_and_pref(db, current_user)
+    db.commit()
+    db.refresh(current_user)
     return _serialize_user(current_user)
 
 
@@ -181,6 +532,42 @@ def update_profile(
             pref.health_consent_at = None
         pref.scan_history_ai_consent = p_in.scan_history_ai_consent
 
+    if payload.nutrition_goal is not None:
+        g_in = payload.nutrition_goal
+        goal_row = current_user.nutrition_goal
+        if not goal_row:
+            goal_row = NutritionGoal(user_id=current_user.id)
+            db.add(goal_row)
+        if g_in.goal_type is not None:
+            goal_row.goal_type = g_in.goal_type
+            preset = GOAL_DEFAULTS.get(g_in.goal_type, GOAL_DEFAULTS["stay_healthy"])
+            if g_in.daily_calories_kcal is None:
+                goal_row.daily_calories_kcal = preset["cal"]
+            if g_in.daily_protein_g is None:
+                goal_row.daily_protein_g = preset["prot"]
+            if g_in.daily_sugar_g is None:
+                goal_row.daily_sugar_g = preset["sugar"]
+            if g_in.daily_sodium_mg is None:
+                goal_row.daily_sodium_mg = preset["sod"]
+            if g_in.daily_fiber_g is None:
+                goal_row.daily_fiber_g = preset["fiber"]
+            if g_in.daily_water_ml is None:
+                goal_row.daily_water_ml = preset["water"]
+        if g_in.daily_calories_kcal is not None:
+            goal_row.daily_calories_kcal = g_in.daily_calories_kcal
+        if g_in.daily_protein_g is not None:
+            goal_row.daily_protein_g = g_in.daily_protein_g
+        if g_in.daily_sugar_g is not None:
+            goal_row.daily_sugar_g = g_in.daily_sugar_g
+        if g_in.daily_sodium_mg is not None:
+            goal_row.daily_sodium_mg = g_in.daily_sodium_mg
+        if g_in.daily_fiber_g is not None:
+            goal_row.daily_fiber_g = g_in.daily_fiber_g
+        if g_in.daily_water_ml is not None:
+            goal_row.daily_water_ml = g_in.daily_water_ml
+        if g_in.diet_type is not None:
+            goal_row.diet_type = g_in.diet_type
+
     db.commit()
     db.refresh(current_user)
     return _serialize_user(current_user)
@@ -195,6 +582,7 @@ def export_my_data(
     favs = db.query(Favorite).filter(Favorite.user_id == current_user.id).all()
     watchlist = db.query(WatchlistItem).filter(WatchlistItem.user_id == current_user.id).all()
     intake = db.query(DailyIntakeLog).filter(DailyIntakeLog.user_id == current_user.id).all()
+    summaries = db.query(DailyNutritionSummary).filter(DailyNutritionSummary.user_id == current_user.id).all()
     shopping = db.query(ShoppingListItem).filter(ShoppingListItem.user_id == current_user.id).all()
 
     return {
@@ -207,8 +595,23 @@ def export_my_data(
         "favorites": [{"product_id": f.product_id, "notes": f.notes} for f in favs],
         "watchlist": [{"keyword": w.keyword, "reason": w.reason} for w in watchlist],
         "daily_intake_logs": [
-            {"product_id": i.product_id, "quantity": i.quantity_g_or_ml, "unit": i.unit, "date": i.logged_date.isoformat()}
+            {
+                "product_id": i.product_id,
+                "quantity": i.quantity_g_or_ml,
+                "unit": i.unit,
+                "meal_type": i.meal_type,
+                "date": i.logged_date.isoformat(),
+            }
             for i in intake
+        ],
+        "daily_summaries": [
+            {
+                "date": s.summary_date.isoformat(),
+                "calories": s.calories_kcal,
+                "protein_g": s.protein_g,
+                "water_ml": s.water_ml,
+            }
+            for s in summaries
         ],
         "shopping_list": [
             {"item_name": s.item_name, "quantity_label": s.quantity_label, "is_checked": s.is_checked}

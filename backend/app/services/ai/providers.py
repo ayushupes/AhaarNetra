@@ -14,6 +14,7 @@ class SynthesizedAIResponse(BaseModel):
     scientific_detail: str = ""
     uncertainty_note: str | None = None
     follow_ups: list[str] = Field(default_factory=list)
+    suggested_actions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AIProviderResult(BaseModel):

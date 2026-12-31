@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, utcnow
@@ -88,14 +88,73 @@ class DailyIntakeLog(Base, TimestampMixin):
         ForeignKey("products.id", ondelete="CASCADE"), nullable=False
     )
     quantity_g_or_ml: Mapped[float] = mapped_column(Float, nullable=False)
+    serving_amount: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
     unit: Mapped[str] = mapped_column(String(16), default="g", nullable=False)
     meal_type: Mapped[str] = mapped_column(String(24), default="snacks", nullable=False)
     calories: Mapped[float | None] = mapped_column(Float, nullable=True)
     sugar_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     sodium_mg: Mapped[float | None] = mapped_column(Float, nullable=True)
     protein_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fiber_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     saturated_fat_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     logged_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+
+
+class DailyNutritionSummary(Base, TimestampMixin):
+    __tablename__ = "daily_nutrition_summaries"
+    __table_args__ = (UniqueConstraint("user_id", "summary_date", name="uq_user_summary_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    summary_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    calories_kcal: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    protein_g: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    sugar_g: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    sodium_mg: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    fiber_g: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    saturated_fat_g: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    water_ml: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    meals_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class Recipe(Base, TimestampMixin):
+    __tablename__ = "recipes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slug: Mapped[str] = mapped_column(String(160), unique=True, index=True, nullable=False)
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id", ondelete="SET NULL"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    title_hi: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    category_slug: Mapped[str] = mapped_column(String(64), default="packaged-foods", nullable=False, index=True)
+    goal_fit: Mapped[str] = mapped_column(String(32), default="stay_healthy", nullable=False)
+    diet_tag: Mapped[str] = mapped_column(String(32), default="vegetarian", nullable=False)
+    prep_time_minutes: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    servings: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    serving_label: Mapped[str] = mapped_column(String(64), default="1 bowl", nullable=False)
+    ingredients_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    steps_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    calories_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
+    protein_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sugar_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sodium_mg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fiber_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    source_name: Mapped[str] = mapped_column(String(120), default="AaharNetra Kitchen", nullable=False)
+
+
+class EmailOtpChallenge(Base, TimestampMixin):
+    __tablename__ = "email_otp_challenges"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    code_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ShoppingListItem(Base, TimestampMixin):
@@ -139,6 +198,7 @@ class ChatMessage(Base, TimestampMixin):
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     citations_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    suggested_actions_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     agents_used_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     provider_used: Mapped[str | None] = mapped_column(String(64), nullable=True)
     tokens_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
