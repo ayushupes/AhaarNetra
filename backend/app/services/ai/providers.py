@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from abc import ABC, abstractmethod
 from typing import Any
@@ -7,6 +8,8 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
+
+logger = logging.getLogger("aahar_netra.ai_providers")
 
 
 class SynthesizedAIResponse(BaseModel):
@@ -117,42 +120,62 @@ class GeminiProvider(BaseAIProvider):
                 contents.append({"role": role, "parts": [{"text": txt[:1500]}]})
         contents.append({"role": "user", "parts": [{"text": user_prompt}]})
 
+        try:
+            res = await self._call_model(settings.gemini_model, settings.gemini_api_key, system_prompt, contents, settings)
+            if res:
+                return res
+        except Exception as exc:
+            logger.warning("Gemini primary model (%s) failed: %s", settings.gemini_model, type(exc).__name__)
+
+        # Fallback to gemini-2.0-flash if custom/preview model rejected
+        if settings.gemini_model != "gemini-2.0-flash":
+            try:
+                res = await self._call_model("gemini-2.0-flash", settings.gemini_api_key, system_prompt, contents, settings)
+                if res:
+                    return res
+            except Exception as exc:
+                logger.warning("Gemini fallback model failed: %s", type(exc).__name__)
+        raise RuntimeError("Gemini unavailable")
+
+    async def _call_model(
+        self,
+        model_name: str,
+        api_key: str,
+        system_prompt: str,
+        contents: list[dict[str, Any]],
+        settings: Any,
+    ) -> AIProviderResult | None:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model_name}:generateContent"
+        )
         payload = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": contents,
             "generationConfig": {
-                "temperature": 0.4,
+                "temperature": 0.6,
                 "maxOutputTokens": max(settings.ai_max_tokens, 1400),
                 "responseMimeType": "application/json",
             },
         }
-        try:
-            async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-                resp = await client.post(
-                    url, params={"key": settings.gemini_api_key}, json=payload
-                )
-                if resp.status_code != 200:
-                    raise RuntimeError(f"Gemini HTTP {resp.status_code}")
-                data = resp.json()
-                text = (
-                    data.get("candidates", [{}])[0]
-                    .get("content", {})
-                    .get("parts", [{}])[0]
-                    .get("text", "")
-                )
-                parsed = _parse_ai_response(text)
-                usage = data.get("usageMetadata", {}).get("totalTokenCount", 0)
-                return AIProviderResult(
-                    provider_name=f"gemini:{settings.gemini_model}",
-                    structured=parsed,
-                    tokens_used=int(usage or 0),
-                )
-        except Exception:
-            return await GroundedOfflineProvider().generate_structured(
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                grounded_fallback=grounded_fallback,
-                history=history,
+        async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
+            resp = await client.post(url, params={"key": api_key}, json=payload)
+            if resp.status_code != 200:
+                logger.warning("Gemini HTTP %s on model=%s", resp.status_code, model_name)
+                return None
+            data = resp.json()
+            text = (
+                data.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("text", "")
+            )
+            parsed = _parse_ai_response(text)
+            usage = data.get("usageMetadata", {}).get("totalTokenCount", 0)
+            return AIProviderResult(
+                provider_name=f"gemini:{model_name}",
+                structured=parsed,
+                tokens_used=int(usage or 0),
             )
 
 
@@ -283,44 +306,65 @@ class GroqProvider(BaseAIProvider):
     ) -> AIProviderResult:
         settings = get_settings()
         if not settings.groq_api_key:
-            return await GroundedOfflineProvider().generate_structured(
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                grounded_fallback=grounded_fallback,
-                history=history,
-            )
+            raise RuntimeError("GROQ_API_KEY missing")
         payload = {
             "model": settings.groq_model,
-            "temperature": 0.4,
+            "temperature": 0.6,
             "max_tokens": max(settings.ai_max_tokens, 1400),
             "response_format": {"type": "json_object"},
             "messages": _build_openai_messages(system_prompt, user_prompt, history),
         }
-        try:
-            async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-                resp = await client.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {settings.groq_api_key}"},
-                    json=payload,
-                )
-                if resp.status_code != 200:
-                    raise RuntimeError(f"Groq HTTP {resp.status_code}")
-                data = resp.json()
-                text = data["choices"][0]["message"]["content"]
-                parsed = _parse_ai_response(text)
-                tokens = data.get("usage", {}).get("total_tokens", 0)
-                return AIProviderResult(
-                    provider_name=f"groq:{settings.groq_model}",
-                    structured=parsed,
-                    tokens_used=int(tokens or 0),
-                )
-        except Exception:
-            return await GroundedOfflineProvider().generate_structured(
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                grounded_fallback=grounded_fallback,
-                history=history,
+        async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
+            resp = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {settings.groq_api_key}"},
+                json=payload,
             )
+            if resp.status_code != 200:
+                logger.warning("Groq HTTP %s", resp.status_code)
+                raise RuntimeError(f"Groq HTTP {resp.status_code}")
+            data = resp.json()
+            text = data["choices"][0]["message"]["content"]
+            parsed = _parse_ai_response(text)
+            tokens = data.get("usage", {}).get("total_tokens", 0)
+            return AIProviderResult(
+                provider_name=f"groq:{settings.groq_model}",
+                structured=parsed,
+                tokens_used=int(tokens or 0),
+            )
+
+
+class CascadingAutoProvider(BaseAIProvider):
+    """Tries configured live providers in order (Groq / Gemini / OpenAI / Ollama) with automatic failover."""
+    name = "auto_cascade"
+
+    def __init__(self, chain: list[BaseAIProvider]):
+        self.chain = chain
+
+    async def generate_structured(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        grounded_fallback: SynthesizedAIResponse,
+        history: list[dict[str, str]] | None = None,
+    ) -> AIProviderResult:
+        for prov in self.chain:
+            try:
+                return await prov.generate_structured(
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    grounded_fallback=grounded_fallback,
+                    history=history,
+                )
+            except Exception as exc:
+                logger.warning("Provider %s failed (%s); cascading next.", prov.name, type(exc).__name__)
+        return await GroundedOfflineProvider().generate_structured(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            grounded_fallback=grounded_fallback,
+            history=history,
+        )
 
 
 def select_provider() -> BaseAIProvider:
@@ -329,21 +373,22 @@ def select_provider() -> BaseAIProvider:
     if choice == "offline":
         return GroundedOfflineProvider()
     if choice == "gemini":
-        return GeminiProvider()
+        return CascadingAutoProvider([GeminiProvider()])
     if choice == "groq":
-        return GroqProvider()
+        return CascadingAutoProvider([GroqProvider()])
     if choice == "openai":
-        return OpenAIProvider()
+        return CascadingAutoProvider([OpenAIProvider()])
     if choice == "ollama":
-        return OllamaProvider()
+        return CascadingAutoProvider([OllamaProvider()])
 
-    # Auto selection priority: Gemini -> Groq (free fast Llama) -> OpenAI -> Ollama -> Deterministic RAG
-    if settings.gemini_api_key:
-        return GeminiProvider()
+    # Auto selection: build resilient live cascade so having BOTH Groq and Gemini gives mutual failover
+    chain: list[BaseAIProvider] = []
     if settings.groq_api_key:
-        return GroqProvider()
+        chain.append(GroqProvider())
+    if settings.gemini_api_key:
+        chain.append(GeminiProvider())
     if settings.openai_api_key:
-        return OpenAIProvider()
+        chain.append(OpenAIProvider())
     if settings.ollama_base_url:
-        return OllamaProvider()
-    return GroundedOfflineProvider()
+        chain.append(OllamaProvider())
+    return CascadingAutoProvider(chain) if chain else GroundedOfflineProvider()

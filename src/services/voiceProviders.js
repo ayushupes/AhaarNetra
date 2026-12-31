@@ -55,14 +55,23 @@ class BrowserSpeechToTextProvider extends SpeechToTextProvider {
     );
   }
 
-  async startClipRecording({ language = 'en-IN', onReady, onProcessing, onFinal, onError } = {}) {
+  async startClipRecording({
+    language = 'en-IN',
+    onReady,
+    onAudioLevel,
+    onProcessing,
+    onFinal,
+    onError,
+  } = {}) {
     if (!this.canRecordClip()) {
       onError?.('unsupported');
       return;
     }
     this.stop();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
       const mimeType = window.MediaRecorder.isTypeSupported?.('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
         : window.MediaRecorder.isTypeSupported?.('audio/webm')
@@ -73,10 +82,68 @@ class BrowserSpeechToTextProvider extends SpeechToTextProvider {
       this.mediaRecorder = recorder;
       this.audioChunks = [];
 
+      // Real-time Web Audio microphone meter + smart auto-silence turn-taking (VAD)
+      let vadAudioCtx = null;
+      let vadRaf = null;
+      const cleanupVad = () => {
+        if (vadRaf) cancelAnimationFrame(vadRaf);
+        vadRaf = null;
+        if (vadAudioCtx) {
+          vadAudioCtx.close().catch(() => {});
+          vadAudioCtx = null;
+        }
+        onAudioLevel?.(0);
+      };
+
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          vadAudioCtx = new AudioCtx();
+          const source = vadAudioCtx.createMediaStreamSource(stream);
+          const analyser = vadAudioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          let spokeOnce = false;
+          let silenceStart = null;
+          const startedAt = Date.now();
+
+          const tick = () => {
+            if (!this.mediaRecorder || this.mediaRecorder.state !== 'recording') return;
+            analyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i += 1) {
+              const v = (data[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / data.length);
+            const normalized = Math.min(1, rms * 6.5);
+            onAudioLevel?.(normalized);
+
+            const elapsed = Date.now() - startedAt;
+            if (rms > 0.032) {
+              spokeOnce = true;
+              silenceStart = null;
+            } else if (spokeOnce && elapsed > 900) {
+              if (!silenceStart) silenceStart = Date.now();
+              if (Date.now() - silenceStart > 1350) {
+                this.stopClipRecording();
+                return;
+              }
+            }
+            vadRaf = requestAnimationFrame(tick);
+          };
+          vadRaf = requestAnimationFrame(tick);
+        }
+      } catch {
+        // Proceed cleanly without Web Audio VAD meter
+      }
+
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) this.audioChunks.push(ev.data);
       };
       recorder.onstop = async () => {
+        cleanupVad();
         const blob = new Blob(this.audioChunks, { type: recorder.mimeType || 'audio/webm' });
         this.mediaStream?.getTracks().forEach((t) => t.stop());
         this.mediaStream = null;
@@ -269,31 +336,73 @@ class BrowserTextToSpeechProvider extends TextToSpeechProvider {
     }
   }
 
-  speak(text, { language = 'en-IN', rate = 1.0, onStart, onEnd, onError, onAmplitude } = {}) {
+  async _getVoicesAsync() {
+    const existing = window.speechSynthesis.getVoices?.() || [];
+    if (existing.length > 0) return existing;
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        resolve(window.speechSynthesis.getVoices?.() || []);
+      };
+      const timer = setTimeout(finish, 260);
+      window.speechSynthesis.onvoiceschanged = () => {
+        clearTimeout(timer);
+        finish();
+      };
+    });
+  }
+
+  _pickHumanVoice(voices, language) {
+    const langPrefix = language.split('-')[0].toLowerCase();
+    const candidates = voices.filter((v) => v.lang?.toLowerCase().startsWith(langPrefix));
+    const pool = candidates.length > 0 ? candidates : voices;
+    const scoreVoice = (v) => {
+      const n = `${v.name || ''} ${v.voiceURI || ''}`.toLowerCase();
+      let score = 0;
+      if (v.lang?.toLowerCase() === language.toLowerCase()) score += 15;
+      if (n.includes('natural') || n.includes('neural') || n.includes('online')) score += 40;
+      if (n.includes('google')) score += 28;
+      if (n.includes('neerja') || n.includes('swara') || n.includes('prabhat') || n.includes('aria') || n.includes('jenny') || n.includes('samantha') || n.includes('rishi')) score += 25;
+      if (n.includes('siri') || n.includes('enhanced') || n.includes('premium')) score += 22;
+      if (n.includes('espeak') || n.includes('festival')) score -= 30;
+      return score;
+    };
+    return [...pool].sort((a, b) => scoreVoice(b) - scoreVoice(a))[0] || null;
+  }
+
+  async speak(text, { language = 'en-IN', rate = 0.98, onStart, onEnd, onError, onAmplitude } = {}) {
     if (!this.isSupported() || !text?.trim()) {
       onEnd?.();
-      return Promise.resolve();
+      return;
     }
 
     this.stop();
     const cleaned = text
       .replace(/[*_`#>]/g, ' ')
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/\bkcal\b/gi, 'calories')
+      .replace(/\b(\d+)\s?g\b/gi, '$1 grams')
+      .replace(/\b(\d+)\s?mg\b/gi, '$1 milligrams')
+      .replace(/[•|]/g, ', ')
       .replace(/\s+/g, ' ')
       .trim();
 
+    if (!cleaned) {
+      onEnd?.();
+      return;
+    }
+
+    const voices = await this._getVoicesAsync();
+    const matchedVoice = this._pickHumanVoice(voices, language);
+
     return new Promise((resolve) => {
       const utterance = new window.SpeechSynthesisUtterance(cleaned);
-      utterance.lang = language;
+      utterance.lang = matchedVoice?.lang || language;
       utterance.rate = rate;
-      utterance.pitch = 1.02;
-
-      const voices = window.speechSynthesis.getVoices?.() || [];
-      const langPrefix = language.split('-')[0].toLowerCase();
-      const matchedVoice =
-        voices.find((v) => v.lang?.toLowerCase() === language.toLowerCase()) ||
-        voices.find((v) => v.lang?.toLowerCase().startsWith(`${langPrefix}-in`)) ||
-        voices.find((v) => v.lang?.toLowerCase().startsWith(langPrefix));
+      utterance.pitch = 1.03;
       if (matchedVoice) {
         utterance.voice = matchedVoice;
       }
@@ -304,13 +413,13 @@ class BrowserTextToSpeechProvider extends TextToSpeechProvider {
         this._clearPulse();
         this.pulseTimer = setInterval(() => {
           step += 1;
-          const level = 0.35 + Math.abs(Math.sin(step * 0.7)) * 0.65;
-          onAmplitude?.(level);
-        }, 120);
+          const level = 0.3 + Math.abs(Math.sin(step * 0.65)) * 0.55 + Math.abs(Math.cos(step * 0.25)) * 0.15;
+          onAmplitude?.(Math.min(1, level));
+        }, 95);
       };
 
       utterance.onboundary = () => {
-        onAmplitude?.(0.95);
+        onAmplitude?.(0.92);
       };
 
       const finish = (errored = false) => {

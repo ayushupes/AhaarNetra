@@ -145,10 +145,21 @@ export default function NetraAI() {
   const [voiceQuickText, setVoiceQuickText] = useState('');
   const [recordingClip, setRecordingClip] = useState(false);
   const [voiceSttReady, setVoiceSttReady] = useState(false);
+  const [autoListenNext, setAutoListenNext] = useState(true);
 
   const abortRef = useRef(null);
   const endOfChatRef = useRef(null);
   const voiceTranscriptRef = useRef('');
+  const voiceModalOpenRef = useRef(false);
+  const autoListenRef = useRef(true);
+
+  useEffect(() => {
+    voiceModalOpenRef.current = voiceModalOpen;
+  }, [voiceModalOpen]);
+
+  useEffect(() => {
+    autoListenRef.current = autoListenNext;
+  }, [autoListenNext]);
 
   const [guestSessionId] = useState(() => {
     const k = 'aahar_guest_chat_id';
@@ -283,7 +294,18 @@ export default function NetraAI() {
       onEnd: () => {
         setSpeakingMsgId(null);
         setAudioLevel(0);
-        if (fromVoiceMode) setVoiceState('idle');
+        if (fromVoiceMode) {
+          if (voiceModalOpenRef.current && autoListenRef.current) {
+            setVoiceState('idle');
+            setTimeout(() => {
+              if (voiceModalOpenRef.current) {
+                startVoiceListening();
+              }
+            }, 420);
+          } else {
+            setVoiceState('idle');
+          }
+        }
       },
       onError: () => {
         setSpeakingMsgId(null);
@@ -433,8 +455,10 @@ export default function NetraAI() {
         setRecordingClip(true);
         setVoiceState('listening');
       },
+      onAudioLevel: (lvl) => setAudioLevel(lvl),
       onProcessing: () => {
         setRecordingClip(false);
+        setAudioLevel(0);
         setVoiceState('processing');
       },
       onFinal: (spoken) => {
@@ -467,11 +491,13 @@ export default function NetraAI() {
     setVoiceTranscript('');
     voiceTranscriptRef.current = '';
 
+    // Prefer seamless server-audio + real-time VAD waveform whenever backend transcription key is active
+    if (voiceSttReady && providers.stt.canRecordClip?.()) {
+      beginServerClipCapture();
+      return;
+    }
+
     if (!providers.stt.isSupported()) {
-      if (voiceSttReady && providers.stt.canRecordClip?.()) {
-        beginServerClipCapture();
-        return;
-      }
       setVoiceState('error');
       setVoiceError('Speech recognition is not supported on this browser. Type below and Ahaar will reply aloud.');
       return;
@@ -1114,9 +1140,37 @@ export default function NetraAI() {
               <AhaarAvatar
                 state={voiceState === 'interrupted' ? 'idle' : voiceState}
                 audioLevel={audioLevel}
-                size={128}
+                size={140}
                 reducedMotion={reducedMotion}
+                ariaLabel={
+                  voiceState === 'speaking'
+                    ? 'Tap orb to interrupt and speak'
+                    : voiceState === 'listening'
+                      ? 'Tap orb to finish speaking'
+                      : 'Tap orb to speak with Ahaar'
+                }
+                onClick={() => {
+                  if (voiceState === 'speaking') {
+                    providers.tts.stop();
+                    setSpeakingMsgId(null);
+                    setAudioLevel(0);
+                    startVoiceListening();
+                  } else if (voiceState === 'listening') {
+                    stopAllVoiceActivity();
+                  } else if (voiceState !== 'processing') {
+                    startVoiceListening();
+                  }
+                }}
               />
+
+              <label className="inline-flex items-center gap-2 text-xs text-[#B4B6C0] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoListenNext}
+                  onChange={(e) => setAutoListenNext(e.target.checked)}
+                />
+                <span>Hands-free conversation loop (auto-listen after Ahaar speaks)</span>
+              </label>
 
               <div>
                 <h2 id="voice-mode-title" className="font-display font-bold uppercase text-3xl text-[#F3F3F5]">
