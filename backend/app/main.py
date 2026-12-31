@@ -73,6 +73,14 @@ def create_app() -> FastAPI:
                 conn.execute(text("SELECT 1"))
         except Exception:
             db_ok = False
+        email_mode = "not_configured"
+        if settings.supabase_url and settings.supabase_anon_key:
+            email_mode = "supabase"
+        elif settings.brevo_api_key or (settings.smtp_password or "").strip().startswith("xkeysib-"):
+            email_mode = "brevo_api"
+        elif settings.smtp_host and (settings.smtp_from_email or settings.smtp_user):
+            email_mode = "smtp"
+
         return {
             "status": "ok" if db_ok else "degraded",
             "app": settings.app_name,
@@ -80,6 +88,7 @@ def create_app() -> FastAPI:
             "environment": settings.environment,
             "database": "connected" if db_ok else "error",
             "ai_provider_mode": settings.ai_provider,
+            "email_mode": email_mode,
         }
 
     api_prefix = "/api/v1"

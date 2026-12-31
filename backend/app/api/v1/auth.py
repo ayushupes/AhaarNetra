@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import logging
 import secrets
 import smtplib
 from datetime import datetime, timedelta, timezone
@@ -8,6 +9,8 @@ from email.message import EmailMessage
 import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+
+logger = logging.getLogger("aahar_netra.auth")
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -61,7 +64,7 @@ def _hash_otp(email: str, code: str) -> str:
     return hmac.new(settings.secret_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()
 
 
-def _send_otp_via_smtp(recipient_email: str, code: str) -> bool:
+def _send_otp_via_smtp(recipient_email: str, code: str) -> tuple[bool, str | None]:
     settings = get_settings()
     sender_email = (settings.smtp_from_email or settings.smtp_user or "").strip()
     brevo_key = (settings.brevo_api_key or "").strip()
@@ -70,29 +73,40 @@ def _send_otp_via_smtp(recipient_email: str, code: str) -> bool:
 
     # 1. Prefer HTTPS API when Brevo API key is provided (fast, works across all cloud firewalls)
     if brevo_key and sender_email:
-        resp = httpx.post(
-            "https://api.brevo.com/v3/smtp/email",
-            headers={
-                "api-key": brevo_key,
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
-            json={
-                "sender": {"name": "AaharNetra", "email": sender_email},
-                "to": [{"email": recipient_email}],
-                "subject": "Your AaharNetra verification code",
-                "textContent": (
-                    f"Your 6-digit AaharNetra verification code is: {code}\n\n"
-                    "This code expires in 10 minutes. Never share this code with anyone."
-                ),
-            },
-            timeout=10.0,
-        )
-        return 200 <= resp.status_code < 300
+        try:
+            resp = httpx.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={
+                    "api-key": brevo_key,
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+                json={
+                    "sender": {"name": "AaharNetra", "email": sender_email},
+                    "to": [{"email": recipient_email}],
+                    "subject": "Your AaharNetra verification code",
+                    "textContent": (
+                        f"Your 6-digit AaharNetra verification code is: {code}\n\n"
+                        "This code expires in 10 minutes. Never share this code with anyone."
+                    ),
+                },
+                timeout=10.0,
+            )
+            if 200 <= resp.status_code < 300:
+                return True, None
+            logger.warning("Brevo API OTP send failed: status=%s", resp.status_code)
+            return (
+                False,
+                f"Email service rejected request (HTTP {resp.status_code}). Check BREVO_API_KEY and verify SMTP_FROM_EMAIL in Brevo Senders.",
+            )
+        except Exception as exc:
+            logger.warning("Brevo API error: %s", type(exc).__name__)
+            return False, "Could not reach Brevo email API right now. Please try again in a moment."
 
     # 2. Fallback to SMTP (TLS on 587 or SSL on 465)
     if not (settings.smtp_host and sender_email):
-        return False
+        return False, None
+
     msg = EmailMessage()
     msg["Subject"] = "Your AaharNetra verification code"
     msg["From"] = f"AaharNetra <{sender_email}>"
@@ -101,20 +115,32 @@ def _send_otp_via_smtp(recipient_email: str, code: str) -> bool:
         f"Your 6-digit AaharNetra verification code is: {code}\n\n"
         "This code expires in 10 minutes. Never share this code with anyone."
     )
-    if settings.smtp_port == 465:
-        with smtplib.SMTP_SSL(settings.smtp_host, 465, timeout=8) as server:
-            if settings.smtp_user and settings.smtp_password:
-                server.login(settings.smtp_user, settings.smtp_password)
-            server.send_message(msg)
-    else:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=8) as server:
-            server.ehlo()
-            server.starttls()
-            server.ehlo()
-            if settings.smtp_user and settings.smtp_password:
-                server.login(settings.smtp_user, settings.smtp_password)
-            server.send_message(msg)
-    return True
+    try:
+        if settings.smtp_port == 465:
+            with smtplib.SMTP_SSL(settings.smtp_host, 465, timeout=8) as server:
+                if settings.smtp_user and settings.smtp_password:
+                    server.login(settings.smtp_user, settings.smtp_password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=8) as server:
+                server.ehlo()
+                server.starttls()
+                server.ehlo()
+                if settings.smtp_user and settings.smtp_password:
+                    server.login(settings.smtp_user, settings.smtp_password)
+                server.send_message(msg)
+        return True, None
+    except smtplib.SMTPAuthenticationError:
+        logger.warning("SMTP authentication failed for host=%s", settings.smtp_host)
+        return False, "SMTP login failed. Double-check SMTP_USER and SMTP_PASSWORD on Render (or switch to BREVO_API_KEY)."
+    except smtplib.SMTPRecipientsRefused:
+        return False, "The email address could not receive mail."
+    except Exception as exc:
+        logger.warning("SMTP send failed host=%s err=%s", settings.smtp_host, type(exc).__name__)
+        return (
+            False,
+            "SMTP connection failed on this server. Recommended fix: set BREVO_API_KEY (HTTPS) on Render instead of SMTP port 587.",
+        )
 
 
 def _ensure_user_goal_and_pref(db: Session, user: User) -> None:
@@ -227,13 +253,11 @@ async def send_email_otp(
     db.add(challenge)
     db.commit()
 
-    sent_smtp = False
-    try:
-        sent_smtp = _send_otp_via_smtp(email, code)
-    except Exception:
-        sent_smtp = False
+    sent_smtp, smtp_err = _send_otp_via_smtp(email, code)
 
     if not sent_smtp and settings.environment in {"production", "staging"}:
+        if smtp_err:
+            raise HTTPException(status_code=502, detail=smtp_err)
         raise HTTPException(
             status_code=503,
             detail="Email delivery is not configured on the server yet. Please configure Supabase Auth or SMTP.",
