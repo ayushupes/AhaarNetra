@@ -79,19 +79,19 @@ export default function Compare() {
             }}
             className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#17171C] border border-[#3A3A44] text-xs font-semibold text-[#F3F3F5]"
           >
-            <option value="" disabled className="text-black bg-white">
-              + Add verified product ({selectedIds.length}/4)
+            <option value="" disabled>
+              + Add product ({selectedIds.length}/4)
             </option>
             {catalog.map((p) => (
-              <option key={p.id} value={p.barcode || String(p.id)} className="text-black bg-white">
-                {p.name} ({p.brand_name})
+              <option key={p.id} value={p.barcode || String(p.id)}>
+                {p.name} ({p.brand_name && p.brand_name !== 'Unknown Brand' ? p.brand_name : 'Verified'})
               </option>
             ))}
           </select>
           {selectedIds.length === 0 && (
             <button
               onClick={() => setSelectedIds(['8901058851755', '8901058000283'])}
-              className="inline-flex items-center gap-1 px-3.5 py-2.5 rounded-xl bg-[#064E3B] dark:bg-[#34D399] text-[#F8F5ED] dark:text-[#0B1613] text-xs font-bold"
+              className="min-h-[44px] inline-flex items-center gap-1 px-4 py-2.5 rounded-xl bg-[#E11D2E] hover:bg-[#c81828] text-white text-xs font-bold transition"
             >
               <Plus className="w-3.5 h-3.5" /> Load Sample Comparison
             </button>
@@ -100,21 +100,25 @@ export default function Compare() {
       </div>
 
       {selectedIds.length < 2 && (
-        <div className="card-surface rounded-2xl p-6 text-sm text-[#3F4E48] dark:text-[#B7C7C0]">
-          Select at least 2 products above (or click Compare on any product page) to view a side-by-side breakdown.
+        <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-6 text-sm text-[#B4B6C0]">
+          Select at least 2 products above (or tap Compare on any food result page) to see a side-by-side comparison.
         </div>
       )}
 
-      {error && <p role="alert" className="text-xs font-bold text-red-500">{error}</p>}
+      {error && (
+        <div role="alert" className="rounded-xl bg-[#2A1216] border border-[#F0444F] px-4 py-3 text-xs font-bold text-[#FF5A64]">
+          {error}
+        </div>
+      )}
 
       {result && (
         <div className="space-y-5">
           {result.highlights?.length > 0 && (
-            <div className="card-surface rounded-2xl p-4 space-y-1.5">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-[#064E3B] dark:text-[#34D399]">
-                Key Differences Highlighted
+            <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-4 space-y-1.5">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-[#2FBF71]">
+                Key Differences
               </p>
-              <ul className="text-xs sm:text-sm space-y-1">
+              <ul className="text-xs sm:text-sm space-y-1 text-[#CFD0D7]">
                 {result.highlights.map((h) => (
                   <li key={h}>• {h}</li>
                 ))}
@@ -122,24 +126,24 @@ export default function Compare() {
             </div>
           )}
 
-          <div className="overflow-x-auto card-surface rounded-2xl">
+          <div className="overflow-x-auto rounded-2xl bg-[#17171C] border border-[#2C2C34]">
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
               <thead>
-                <tr className="border-b border-black/10 dark:border-white/10">
-                  <th className="p-4 font-extrabold w-44">Metric (per 100 g/ml)</th>
+                <tr className="border-b border-[#2C2C34]">
+                  <th className="p-4 font-extrabold w-44 text-[#F3F3F5]">Metric (per 100 g/ml)</th>
                   {result.products.map((p, i) => (
                     <th key={p.product_id} className="p-4 min-w-[180px] align-top">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className="font-extrabold">{p.name}</p>
-                          <p className="text-[11px] font-normal text-[#3F4E48] dark:text-[#B7C7C0]">
-                            {p.brand_name}
+                          <p className="font-extrabold text-[#F3F3F5]">{p.name}</p>
+                          <p className="text-[11px] font-normal text-[#B4B6C0]">
+                            {p.brand_name && p.brand_name !== 'Unknown Brand' ? p.brand_name : 'Verified'}
                           </p>
                         </div>
                         <button
                           onClick={() => removeProductId(selectedIds[i])}
                           aria-label={`Remove ${p.name}`}
-                          className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10"
+                          className="p-1.5 rounded-lg hover:bg-[#1F1F26] text-[#B4B6C0] hover:text-[#FF5A64]"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -148,12 +152,12 @@ export default function Compare() {
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-black/10 dark:divide-white/10">
+              <tbody className="divide-y divide-[#2C2C34]">
                 <tr>
-                  <td className="p-4 font-bold">Aahar Score</td>
+                  <td className="p-4 font-bold text-[#F3F3F5]">Aahar Score</td>
                   {result.products.map((p) => (
                     <td key={p.product_id} className="p-4 space-y-1">
-                      <div className="font-extrabold text-base">
+                      <div className="font-extrabold text-base text-[#F3F3F5]">
                         {p.health_score !== null ? `${p.health_score}/100` : 'N/A'}
                       </div>
                       <BandBadge band={p.band} score={p.health_score} />
@@ -169,34 +173,34 @@ export default function Compare() {
                   ['Fiber (g)', 'fiber_g', ' g'],
                 ].map(([label, key, suffix]) => (
                   <tr key={key}>
-                    <td className="p-4 font-semibold text-[#3F4E48] dark:text-[#B7C7C0]">{label}</td>
+                    <td className="p-4 font-semibold text-[#B4B6C0]">{label}</td>
                     {result.products.map((p) => (
-                      <td key={p.product_id} className="p-4 font-bold">
+                      <td key={p.product_id} className="p-4 font-bold text-[#F3F3F5]">
                         {p[key] !== null && p[key] !== undefined ? `${p[key]}${suffix}` : '—'}
                       </td>
                     ))}
                   </tr>
                 ))}
                 <tr>
-                  <td className="p-4 font-semibold text-[#3F4E48] dark:text-[#B7C7C0]">Additives</td>
+                  <td className="p-4 font-semibold text-[#B4B6C0]">Additives</td>
                   {result.products.map((p) => (
-                    <td key={p.product_id} className="p-4 text-xs">
+                    <td key={p.product_id} className="p-4 text-xs text-[#CFD0D7]">
                       {p.additives?.length ? p.additives.join(', ') : 'None declared'}
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="p-4 font-semibold text-[#3F4E48] dark:text-[#B7C7C0]">Allergens</td>
+                  <td className="p-4 font-semibold text-[#B4B6C0]">Allergens</td>
                   {result.products.map((p) => (
-                    <td key={p.product_id} className="p-4 text-xs">
+                    <td key={p.product_id} className="p-4 text-xs text-[#CFD0D7]">
                       {p.allergens?.length ? p.allergens.join(', ') : 'None declared'}
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="p-4 font-semibold text-[#3F4E48] dark:text-[#B7C7C0]">Verified Price / 100 g</td>
+                  <td className="p-4 font-semibold text-[#B4B6C0]">Verified Price / 100 g</td>
                   {result.products.map((p) => (
-                    <td key={p.product_id} className="p-4 text-xs">
+                    <td key={p.product_id} className="p-4 text-xs text-[#CFD0D7]">
                       {p.price_per_100g_or_ml_inr ? `₹${p.price_per_100g_or_ml_inr}` : 'Not verified'}
                     </td>
                   ))}
@@ -212,15 +216,15 @@ export default function Compare() {
                 placeholder="Comparison title (optional)"
                 value={saveTitle}
                 onChange={(e) => setSaveTitle(e.target.value)}
-                className="px-3.5 py-2 rounded-xl card-surface text-xs"
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-xs text-[#F3F3F5]"
               />
               <button
                 onClick={handleSaveComparison}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#064E3B] dark:bg-[#34D399] text-[#F8F5ED] dark:text-[#0B1613] text-xs font-bold"
+                className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E11D2E] hover:bg-[#c81828] text-white text-xs font-bold"
               >
                 <Save className="w-3.5 h-3.5" /> Save Comparison
               </button>
-              {savedMsg && <span className="text-xs font-semibold text-[#059669]">{savedMsg}</span>}
+              {savedMsg && <span className="text-xs font-semibold text-[#2FBF71]">{savedMsg}</span>}
             </div>
           )}
         </div>

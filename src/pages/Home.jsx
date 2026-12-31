@@ -178,10 +178,10 @@ export default function Home() {
           </div>
           <div className="flex items-center justify-between text-[14px] text-[#B4B6C0] pt-0.5">
             <Link to="/scan-label" className="hover:text-[#F3F3F5] font-semibold">
-              No barcode? Photo of label →
+              {t('scanLabelLink')}
             </Link>
             <Link to="/compare" className="hover:text-[#F3F3F5] font-semibold">
-              Compare 2 foods →
+              {t('compareTwoFoods')} →
             </Link>
           </div>
         </form>
@@ -197,7 +197,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => {
-                const order = ['lose_fat', 'build_muscle', 'stay_healthy'];
+                const order = ['lose_fat', 'build_muscle', 'eat_better', 'stay_healthy'];
                 const next = order[(order.indexOf(activeGoalKey) + 1) % order.length];
                 setGoal(next);
               }}
@@ -298,7 +298,7 @@ export default function Home() {
                   {lang === 'hi' && p.name_hi ? p.name_hi : p.name}
                 </p>
                 <p className="text-[13px] text-[#B4B6C0] truncate">
-                  {p.brand_name || 'Verified'} · {p.category_name}
+                  {p.brand_name && p.brand_name !== 'Unknown Brand' ? p.brand_name : 'Verified Product'} · {p.category_name}
                 </p>
               </div>
               <ChevronRight className="w-5 h-5 text-[#8E909B] shrink-0" aria-hidden="true" />
@@ -317,10 +317,10 @@ export default function Home() {
           />
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-[#E11D2E]">
-              {t('inCollabLabel')} TRINETRA_TANDAV BY AYUSH BAJPAI
+              {t('inCollabLabel')} TRINETRA_TANDAV · BY AYUSH BAJPAI
             </p>
             <p className="text-[15px] font-semibold text-[#CFD0D7]">
-              Train hard. Eat honest. Honest label checks & gym picks.
+              Train hard. Eat honest. Honest label checks &amp; gym food picks.
             </p>
           </div>
         </div>

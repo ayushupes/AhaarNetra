@@ -75,35 +75,35 @@ export default function Dashboard() {
       {/* Welcome & Quick Actions */}
       <section className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-bold uppercase tracking-widest text-[#B88B4A] dark:text-[#D4AF77]">
-            {user ? `Welcome back, ${user.full_name}` : 'Guest Consumer Intelligence'}
+          <p className="text-xs font-bold uppercase tracking-widest text-[#FF5A64]">
+            {user ? `Welcome back, ${user.full_name}` : 'Verified Food Catalog'}
           </p>
-          <h1 className="text-2xl sm:text-3xl font-extrabold">
-            {t('appName')} Dashboard
+          <h1 className="font-display font-bold uppercase text-3xl sm:text-4xl text-[#F3F3F5]">
+            Explore Foods &amp; Insights
           </h1>
         </div>
 
         <div className="flex flex-wrap gap-2.5">
           <Link
             to="/scan"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-[#064E3B] dark:bg-[#34D399] text-[#F8F5ED] dark:text-[#0B1613] font-bold text-sm shadow-premium"
+            className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-[#E11D2E] hover:bg-[#c81828] text-white font-bold text-sm transition"
           >
             <ScanBarcode className="w-4 h-4" />
             {t('primaryCta')}
           </Link>
           <Link
             to="/scan-label"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl card-surface font-bold text-sm"
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl card-surface hover:border-[#E11D2E] font-bold text-sm"
           >
-            <FileText className="w-4 h-4 text-[#059669] dark:text-[#34D399]" />
+            <FileText className="w-4 h-4 text-[#2FBF71]" />
             Label OCR
           </Link>
           <Link
             to="/netra-ai"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl card-surface font-bold text-sm"
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl card-surface hover:border-[#E11D2E] font-bold text-sm"
           >
-            <Sparkles className="w-4 h-4 text-[#E88B2E]" />
-            {t('navNetraAI')}
+            <Sparkles className="w-4 h-4 text-[#FF5A64]" />
+            {t('askAhaarBtn')}
           </Link>
         </div>
       </section>
@@ -111,24 +111,24 @@ export default function Dashboard() {
       {/* Search & Categories */}
       <section className="space-y-3">
         <form onSubmit={handleSearchSubmit} className="relative max-w-2xl">
-          <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-[#3F4E48] dark:text-[#B7C7C0]" />
+          <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-[#8E909B]" />
           <input
             type="text"
             aria-label="Search products, brands, barcodes, or ingredients"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by product name, brand, ingredient, or 8–14 digit barcode..."
-            className="w-full pl-11 pr-4 py-3 rounded-2xl card-surface text-sm font-medium"
+            className="w-full min-h-[48px] pl-11 pr-4 py-3 rounded-2xl bg-[#17171C] border border-[#3A3A44] focus:border-[#E11D2E] focus:outline-none text-sm font-medium text-[#F3F3F5] placeholder:text-[#8E909B]"
           />
         </form>
 
         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
           <button
             onClick={() => setSelectedCat('')}
-            className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition ${
+            className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-bold shrink-0 border transition ${
               !selectedCat
-                ? 'bg-[#064E3B] text-white dark:bg-[#34D399] dark:text-[#0B1613]'
-                : 'card-surface'
+                ? 'bg-[#2A1216] border-[#E11D2E] text-[#F3F3F5]'
+                : 'bg-[#17171C] border-[#2C2C34] text-[#CFD0D7]'
             }`}
           >
             All Categories
@@ -137,10 +137,10 @@ export default function Dashboard() {
             <button
               key={c.slug}
               onClick={() => setSelectedCat(c.slug)}
-              className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition ${
+              className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-bold shrink-0 border transition ${
                 selectedCat === c.slug
-                  ? 'bg-[#064E3B] text-white dark:bg-[#34D399] dark:text-[#0B1613]'
-                  : 'card-surface'
+                  ? 'bg-[#2A1216] border-[#E11D2E] text-[#F3F3F5]'
+                  : 'bg-[#17171C] border-[#2C2C34] text-[#CFD0D7]'
               }`}
             >
               {lang === 'hi' ? c.name_hi : c.name}
@@ -152,9 +152,9 @@ export default function Dashboard() {
       {/* Product Grid */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-extrabold">Verified Product Catalog</h2>
-          <Link to="/compare" className="text-xs font-bold text-[#064E3B] dark:text-[#34D399] hover:underline">
-            Compare Products →
+          <h2 className="text-lg font-extrabold text-[#F3F3F5]">Verified Product Catalog</h2>
+          <Link to="/compare" className="text-xs font-bold text-[#FF5A64] hover:underline">
+            Compare Foods →
           </Link>
         </div>
 
@@ -163,20 +163,21 @@ export default function Dashboard() {
             <Link
               key={p.id}
               to={p.barcode ? `/product/${p.barcode}` : `/product/id/${p.id}`}
-              className="card-surface rounded-2xl p-4 flex flex-col justify-between gap-3 hover:border-[#064E3B] dark:hover:border-[#34D399] transition"
+              className="card-surface rounded-2xl p-4 flex flex-col justify-between gap-3 hover:border-[#E11D2E] transition"
             >
               <div className="space-y-1">
-                <span className="text-[11px] font-bold text-[#059669] dark:text-[#34D399]">
+                <span className="text-[11px] font-bold text-[#2FBF71]">
                   {p.category_name}
                 </span>
-                <h3 className="font-bold text-sm leading-snug">{p.name}</h3>
-                <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
-                  {p.brand_name} {p.barcode ? `• ${p.barcode}` : ''}
+                <h3 className="font-bold text-sm leading-snug text-[#F3F3F5]">{p.name}</h3>
+                <p className="text-xs text-[#B4B6C0]">
+                  {p.brand_name && p.brand_name !== 'Unknown Brand' ? p.brand_name : 'Verified Product'}
+                  {p.barcode ? ` • ${p.barcode}` : ''}
                 </p>
               </div>
-              <div className="flex items-center justify-between text-xs pt-2 border-t border-black/5 dark:border-white/10">
-                <span className="text-[#3F4E48] dark:text-[#B7C7C0]">{p.country_market}</span>
-                <span className="font-bold text-[#064E3B] dark:text-[#34D399] inline-flex items-center gap-1">
+              <div className="flex items-center justify-between text-xs pt-2 border-t border-[#2C2C34]">
+                <span className="text-[#8E909B]">{p.country_market}</span>
+                <span className="font-bold text-[#FF5A64] inline-flex items-center gap-1">
                   Inspect <ArrowRight className="w-3.5 h-3.5" />
                 </span>
               </div>
@@ -185,17 +186,17 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* Bottom 3-Column Insights: Recent Scans, Ingredient of the Day, Safety Alerts */}
+      {/* Bottom 3-Column Insights */}
       <section className="grid lg:grid-cols-3 gap-5">
         <div className="card-surface rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-extrabold flex items-center gap-2">
-              <History className="w-4 h-4 text-[#059669] dark:text-[#34D399]" /> {t('recentScans')}
+            <h2 className="text-sm font-extrabold text-[#F3F3F5] flex items-center gap-2">
+              <History className="w-4 h-4 text-[#2FBF71]" /> {t('recentScans')}
             </h2>
-            <Link to="/history" className="text-xs font-bold hover:underline">View all</Link>
+            <Link to="/history" className="text-xs font-bold text-[#FF5A64] hover:underline">View all</Link>
           </div>
           {recentScans.length === 0 ? (
-            <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">{t('noScans')}</p>
+            <p className="text-xs text-[#B4B6C0]">{t('noScans')}</p>
           ) : (
             <ul className="space-y-2 text-xs">
               {recentScans.map((s, idx) => {
@@ -204,10 +205,10 @@ export default function Dashboard() {
                   <li key={idx}>
                     <Link
                       to={prod.barcode ? `/product/${prod.barcode}` : `/product/id/${prod.id}`}
-                      className="flex items-center justify-between p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/5"
+                      className="flex items-center justify-between p-2 rounded-xl hover:bg-[#1F1F26] text-[#CFD0D7]"
                     >
                       <span className="font-semibold truncate pr-2">{prod.name}</span>
-                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0 text-[#FF5A64]" />
                     </Link>
                   </li>
                 );
@@ -218,49 +219,49 @@ export default function Dashboard() {
 
         <div className="card-surface rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-extrabold flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-[#B88B4A] dark:text-[#D4AF77]" /> Ingredient Spotlight
+            <h2 className="text-sm font-extrabold text-[#F3F3F5] flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-[#E8B04B]" /> Ingredient Spotlight
             </h2>
-            <Link to="/knowledge" className="text-xs font-bold hover:underline">Encyclopedia</Link>
+            <Link to="/knowledge" className="text-xs font-bold text-[#FF5A64] hover:underline">Encyclopedia</Link>
           </div>
           {ingredientOfDay ? (
             <div className="space-y-2 text-xs">
-              <p className="font-bold text-sm">
+              <p className="font-bold text-sm text-[#F3F3F5]">
                 {ingredientOfDay.name}{' '}
                 {ingredientOfDay.ins_number ? `(${ingredientOfDay.ins_number})` : ''}
               </p>
-              <p className="text-[#3F4E48] dark:text-[#B7C7C0] line-clamp-3">
+              <p className="text-[#B4B6C0] line-clamp-3">
                 {ingredientOfDay.simple_explanation}
               </p>
               <Link
                 to={`/knowledge/${ingredientOfDay.slug}`}
-                className="inline-flex items-center gap-1 font-bold text-[#064E3B] dark:text-[#34D399] hover:underline"
+                className="inline-flex items-center gap-1 font-bold text-[#FF5A64] hover:underline"
               >
                 Read scientific profile <ArrowRight className="w-3 h-3" />
               </Link>
             </div>
           ) : (
-            <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">Loading monograph...</p>
+            <p className="text-xs text-[#B4B6C0]">Loading monograph...</p>
           )}
         </div>
 
         <div className="card-surface rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-extrabold flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 text-amber-500" /> Advisories & Awareness
+            <h2 className="text-sm font-extrabold text-[#F3F3F5] flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-[#F2B33D]" /> Advisories &amp; Awareness
             </h2>
-            <Link to="/awareness" className="text-xs font-bold hover:underline">More</Link>
+            <Link to="/awareness" className="text-xs font-bold text-[#FF5A64] hover:underline">More</Link>
           </div>
           <div className="space-y-2 text-xs">
             {recalls.slice(0, 2).map((r) => (
-              <div key={r.id} className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800">
-                <p className="font-bold">{r.title}</p>
-                <p className="text-[11px] text-[#3F4E48] dark:text-[#B7C7C0]">{r.authority}</p>
+              <div key={r.id} className="p-2.5 rounded-xl bg-amber-950/35 border border-[#F2B33D]/40">
+                <p className="font-bold text-[#F3F3F5]">{r.title}</p>
+                <p className="text-[11px] text-[#B4B6C0]">{r.authority}</p>
               </div>
             ))}
             {awareness[0] && (
-              <Link to="/awareness" className="block p-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] hover:opacity-85">
-                <p className="font-bold">{lang === 'hi' ? awareness[0].title_hi : awareness[0].title}</p>
+              <Link to="/awareness" className="block p-2.5 rounded-xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E]">
+                <p className="font-bold text-[#CFD0D7]">{lang === 'hi' ? awareness[0].title_hi : awareness[0].title}</p>
               </Link>
             )}
           </div>

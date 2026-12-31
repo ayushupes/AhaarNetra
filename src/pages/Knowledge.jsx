@@ -189,15 +189,15 @@ export default function Knowledge() {
       {/* Hazard vs Exposure Explainer */}
       <div className="card-surface rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <p className="text-xs font-extrabold uppercase tracking-wider text-[#064E3B] dark:text-[#34D399] flex items-center gap-1.5">
+          <p className="text-xs font-extrabold uppercase tracking-wider text-[#2FBF71] flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4" /> Scientific Principle: Hazard × Exposure = Risk
           </p>
-          <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0]">
+          <p className="text-xs text-[#B4B6C0]">
             A substance&apos;s intrinsic hazard is distinct from actual consumer risk, which depends
             on concentration, dose (ADI), and route (ingestion vs. rinse-off vs. leave-on).
           </p>
         </div>
-        <Link to="/awareness" className="text-xs font-bold text-[#064E3B] dark:text-[#34D399] shrink-0 hover:underline">
+        <Link to="/awareness" className="text-xs font-bold text-[#FF5A64] shrink-0 hover:underline">
           Read Full Guide →
         </Link>
       </div>
@@ -205,65 +205,65 @@ export default function Knowledge() {
       {/* Search Bar */}
       <div className="flex flex-col sm:flex-row gap-2.5 max-w-2xl">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-[#3F4E48] dark:text-[#B7C7C0]" />
+          <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-[#8E909B]" />
           <input
             type="text"
             aria-label="Search ingredients, INS numbers, E-numbers, or CAS numbers"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search e.g. INS 621, Tartrazine, 58-08-2, Triclosan, Niacinamide..."
-            className="w-full pl-11 pr-4 py-3 rounded-2xl card-surface text-sm"
+            className="w-full min-h-[48px] pl-11 pr-4 py-3 rounded-2xl bg-[#17171C] border border-[#3A3A44] focus:border-[#E11D2E] focus:outline-none text-sm text-[#F3F3F5] placeholder:text-[#8E909B]"
           />
         </div>
         <button
           type="button"
           onClick={handlePubChemSearch}
-          className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl card-surface font-bold text-xs hover:border-[#064E3B] dark:hover:border-[#34D399]"
+          className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl card-surface font-bold text-xs hover:border-[#E11D2E]"
         >
-          <FlaskConical className="w-4 h-4 text-[#059669] dark:text-[#34D399]" />
+          <FlaskConical className="w-4 h-4 text-[#2FBF71]" />
           Query PubChem
         </button>
       </div>
 
       {chemResults.length > 0 && (
         <div className="card-surface rounded-2xl p-4 space-y-2">
-          <h2 className="text-xs font-extrabold uppercase tracking-wider">Chemical / PubChem Lookup</h2>
+          <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#F3F3F5]">Chemical / PubChem Lookup</h2>
           {chemResults.map((c, idx) => (
-            <div key={idx} className="text-xs flex flex-wrap justify-between gap-2 py-1.5 border-t border-black/5 dark:border-white/10">
-              <span>
+            <div key={idx} className="text-xs flex flex-wrap justify-between gap-2 py-1.5 border-t border-[#2C2C34]">
+              <span className="text-[#F3F3F5]">
                 <strong>{c.name}</strong> {c.molecular_formula ? `(${c.molecular_formula})` : ''} — {c.iupac_name}
               </span>
-              <span className="text-[#3F4E48] dark:text-[#B7C7C0]">{c.source}</span>
+              <span className="text-[#B4B6C0]">{c.source}</span>
             </div>
           ))}
         </div>
       )}
 
       {loading ? (
-        <p className="text-sm text-[#3F4E48] dark:text-[#B7C7C0]">Searching knowledge base...</p>
+        <p className="text-sm text-[#B4B6C0]">Searching encyclopedia...</p>
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {items.map((item) => (
             <Link
               key={item.slug}
               to={`/knowledge/${item.slug}`}
-              className="card-surface rounded-2xl p-5 flex flex-col justify-between gap-3 hover:border-[#064E3B] dark:hover:border-[#34D399] transition"
+              className="card-surface rounded-2xl p-5 flex flex-col justify-between gap-3 hover:border-[#E11D2E] transition"
             >
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-[#B88B4A] dark:text-[#D4AF77]">
+                  <span className="text-[11px] font-bold text-[#E8B04B]">
                     {item.category}
                   </span>
                   {item.ins_number && (
-                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-black/5 dark:bg-white/10">
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#1F1F26] border border-[#2C2C34] text-[#CFD0D7]">
                       {item.ins_number}
                     </span>
                   )}
                 </div>
-                <h2 className="font-bold text-base">
+                <h2 className="font-bold text-base text-[#F3F3F5]">
                   {lang === 'hi' && item.name_hi ? item.name_hi : item.name}
                 </h2>
-                <p className="text-xs text-[#3F4E48] dark:text-[#B7C7C0] line-clamp-3">
+                <p className="text-xs text-[#B4B6C0] line-clamp-3">
                   {lang === 'hi' && item.simple_explanation_hi
                     ? item.simple_explanation_hi
                     : item.simple_explanation}

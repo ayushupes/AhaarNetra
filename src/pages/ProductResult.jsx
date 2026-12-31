@@ -544,7 +544,9 @@ export default function ProductResult() {
             {product.name}
           </h1>
           <p className="text-xs sm:text-sm text-[#B4B6C0]">
-            {product.brand_name || 'Verified label'}
+            {product.brand_name && product.brand_name !== 'Unknown Brand'
+              ? product.brand_name
+              : 'Verified Product'}
             {product.verified_price_inr ? ` · ₹${product.verified_price_inr}` : ''}
           </p>
         </div>

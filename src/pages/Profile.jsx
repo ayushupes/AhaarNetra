@@ -35,6 +35,7 @@ export default function Profile() {
     health_consent_given: false,
   });
   const [statusMsg, setStatusMsg] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -94,10 +95,14 @@ export default function Profile() {
   };
 
   const handleDeleteAccount = async () => {
-    if (!window.confirm('Permanently delete your account and all stored personal preferences?')) return;
-    await api.delete('/auth/account');
-    logout();
-    navigate('/');
+    try {
+      await api.delete('/auth/account');
+      logout();
+      navigate('/');
+    } catch {
+      setStatusMsg('Could not delete account right now. Please try again.');
+      setConfirmDelete(false);
+    }
   };
 
   const quickHubLinks = [
@@ -153,10 +158,11 @@ export default function Profile() {
       {/* Quick Goal Picker */}
       <section className="rounded-3xl bg-[#17171C] border border-[#2C2C34] p-5 space-y-3">
         <h2 className="text-sm font-extrabold text-[#F3F3F5]">Your current goal</h2>
-        <div className="grid grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {[
             ['lose_fat', 'Lose fat'],
             ['build_muscle', 'Build muscle'],
+            ['eat_better', 'Eat better'],
             ['stay_healthy', 'Stay healthy'],
           ].map(([id, label]) => (
             <button
@@ -287,25 +293,51 @@ export default function Profile() {
             </button>
           </form>
 
-          <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-5 flex flex-wrap items-center justify-between gap-4">
-            <div className="text-xs space-y-0.5">
-              <p className="font-extrabold text-[#F3F3F5]">Your Data Controls</p>
-              <p className="text-[#B4B6C0]">Export your JSON data or permanently delete your account.</p>
+          <div className="rounded-2xl bg-[#17171C] border border-[#2C2C34] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="text-xs space-y-0.5">
+                <p className="font-extrabold text-[#F3F3F5]">Your Data Controls</p>
+                <p className="text-[#B4B6C0]">Export your JSON data or permanently delete your account.</p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={handleExport}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E] text-xs font-bold"
+                >
+                  <Download className="w-3.5 h-3.5" /> Export JSON
+                </button>
+                <button
+                  onClick={() => setConfirmDelete(true)}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2A1216] border border-[#F0444F] text-[#FF5A64] text-xs font-bold"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete Account
+                </button>
+              </div>
             </div>
-            <div className="flex gap-2">
-              <button
-                onClick={handleExport}
-                className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1F1F26] border border-[#2C2C34] text-xs font-bold"
-              >
-                <Download className="w-3.5 h-3.5" /> Export JSON
-              </button>
-              <button
-                onClick={handleDeleteAccount}
-                className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2A1216] border border-[#F0444F] text-[#FF5A64] text-xs font-bold"
-              >
-                <Trash2 className="w-3.5 h-3.5" /> Delete Account
-              </button>
-            </div>
+
+            {confirmDelete && (
+              <div className="rounded-xl bg-[#2A1216] border border-[#F0444F] p-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-[#F3F3F5] font-semibold">
+                  Permanently delete your account, preferences, and daily logs? This cannot be undone.
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-[#1F1F26] border border-[#2C2C34] text-xs font-bold text-[#CFD0D7]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDeleteAccount}
+                    className="min-h-[38px] px-4 rounded-lg bg-[#E11D2E] text-white text-xs font-bold"
+                  >
+                    Confirm Delete
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </>
       )}

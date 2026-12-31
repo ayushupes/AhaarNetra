@@ -66,7 +66,7 @@ export default function Onboarding() {
             TELL AHAAR ABOUT YOU
           </h1>
           <p className="text-sm text-[#B4B6C0]">
-            Only the essentials — you can edit these anytime under You.
+            Just the basics — update anytime in your Profile.
           </p>
         </div>
 
@@ -93,10 +93,10 @@ export default function Onboarding() {
           <p className="text-xs font-bold text-[#CFD0D7]">Primary goal</p>
           <div className="grid grid-cols-2 gap-2.5">
             {[
-              ['lose_fat', 'Lose weight', Flame],
-              ['build_muscle', 'Gain muscle', Dumbbell],
+              ['lose_fat', 'Lose fat', Flame],
+              ['build_muscle', 'Build muscle', Dumbbell],
               ['eat_better', 'Eat better', Sparkles],
-              ['stay_healthy', 'Stay fit', Heart],
+              ['stay_healthy', 'Stay healthy', Heart],
             ].map(([id, label, Icon]) => {
               const active = goal === id;
               return (

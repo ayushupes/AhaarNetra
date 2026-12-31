@@ -31,12 +31,14 @@ export default function CalculatorPage() {
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       <div className="space-y-1">
-        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#B88B4A] dark:text-[#D4AF77]">
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-[#FF5A64]">
           <Calculator className="w-4 h-4" /> Smart Quantity Guidance
         </span>
-        <h1 className="text-2xl sm:text-3xl font-extrabold">Interactive Quantity Calculator</h1>
-        <p className="text-sm text-[#3F4E48] dark:text-[#B7C7C0]">
-          Adjust grams, milliliters, teaspoons, or servings to see real nutrient intake vs. WHO /
+        <h1 className="font-display font-bold uppercase text-3xl sm:text-4xl text-[#F3F3F5]">
+          Interactive Quantity Calculator
+        </h1>
+        <p className="text-sm text-[#B4B6C0]">
+          Adjust grams, milliliters, teaspoons, or servings to see actual nutrient intake vs. WHO /
           ICMR-NIN daily limits.
         </p>
       </div>
@@ -44,22 +46,22 @@ export default function CalculatorPage() {
       <div className="card-surface rounded-3xl p-6 space-y-5">
         <div className="grid sm:grid-cols-3 gap-3">
           <div className="sm:col-span-3">
-            <label htmlFor="calc-prod" className="block text-xs font-bold mb-1">Select Product</label>
+            <label htmlFor="calc-prod" className="block text-xs font-bold mb-1 text-[#CFD0D7]">Select Product</label>
             <select
               id="calc-prod"
               value={selectedId}
               onChange={(e) => setSelectedId(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl card-surface text-sm font-semibold"
+              className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-sm font-semibold text-[#F3F3F5]"
             >
               {products.map((p) => (
-                <option key={p.id} value={p.id} className="text-black bg-white">
+                <option key={p.id} value={p.id}>
                   {p.name} ({p.category_name})
                 </option>
               ))}
             </select>
           </div>
           <div>
-            <label htmlFor="calc-amt" className="block text-xs font-bold mb-1">Amount</label>
+            <label htmlFor="calc-amt" className="block text-xs font-bold mb-1 text-[#CFD0D7]">Amount</label>
             <input
               id="calc-amt"
               type="number"
@@ -67,30 +69,30 @@ export default function CalculatorPage() {
               step="any"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl card-surface text-sm font-bold"
+              className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-sm font-bold text-[#F3F3F5]"
             />
           </div>
           <div>
-            <label htmlFor="calc-unit" className="block text-xs font-bold mb-1">Unit</label>
+            <label htmlFor="calc-unit" className="block text-xs font-bold mb-1 text-[#CFD0D7]">Unit</label>
             <select
               id="calc-unit"
               value={unit}
               onChange={(e) => setUnit(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl card-surface text-sm font-semibold"
+              className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[#0D0D10] border border-[#3A3A44] text-sm font-semibold text-[#F3F3F5]"
             >
-              <option value="g" className="text-black bg-white">Grams (g)</option>
-              <option value="ml" className="text-black bg-white">Milliliters (ml)</option>
-              <option value="tsp" className="text-black bg-white">Teaspoons (tsp)</option>
-              <option value="serving" className="text-black bg-white">Servings</option>
+              <option value="g">Grams (g)</option>
+              <option value="ml">Milliliters (ml)</option>
+              <option value="tsp">Teaspoons (tsp)</option>
+              <option value="serving">Servings</option>
             </select>
           </div>
         </div>
 
         {result && (
-          <div className="space-y-4 pt-2 border-t border-black/10 dark:border-white/10">
+          <div className="space-y-4 pt-3 border-t border-[#2C2C34]">
             {result.is_consumable ? (
               <>
-                <p className="text-sm font-bold text-[#064E3B] dark:text-[#34D399]">
+                <p className="text-sm font-bold text-[#2FBF71]">
                   {result.frequency_guidance}
                 </p>
                 {result.intake_breakdown && (
@@ -103,22 +105,24 @@ export default function CalculatorPage() {
                       ['Sat. Fat', result.intake_breakdown.saturated_fat_g, 'g', result.intake_breakdown.saturated_fat_pct_daily],
                       ['Protein', result.intake_breakdown.protein_g, 'g', result.intake_breakdown.protein_pct_daily],
                     ].map(([lbl, v, u, pct]) => (
-                      <div key={lbl} className="p-3 rounded-xl bg-black/[0.03] dark:bg-white/[0.04]">
-                        <p className="text-[#3F4E48] dark:text-[#B7C7C0]">{lbl}</p>
-                        <p className="text-base font-extrabold">{v !== null && v !== undefined ? `${v} ${u}` : 'N/A'}</p>
-                        {pct !== null && pct !== undefined && <p className="text-[11px] text-[#B88B4A]">{pct}% daily ref</p>}
+                      <div key={lbl} className="p-3 rounded-xl bg-[#1F1F26] border border-[#2C2C34]">
+                        <p className="text-[#B4B6C0]">{lbl}</p>
+                        <p className="text-base font-extrabold text-[#F3F3F5]">
+                          {v !== null && v !== undefined ? `${v} ${u}` : 'N/A'}
+                        </p>
+                        {pct !== null && pct !== undefined && <p className="text-[11px] text-[#E8B04B]">{pct}% daily ref</p>}
                       </div>
                     ))}
                   </div>
                 )}
               </>
             ) : (
-              <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-xs space-y-1">
-                <p className="font-bold">{result.intended_use_note}</p>
+              <div className="p-4 rounded-xl bg-amber-950/40 border border-[#F2B33D]/50 text-xs text-[#CFD0D7] space-y-1">
+                <p className="font-bold text-[#F2B33D]">{result.intended_use_note}</p>
                 <p>{result.suggested_usage}</p>
               </div>
             )}
-            <ul className="text-[11px] space-y-1 text-[#3F4E48] dark:text-[#B7C7C0]">
+            <ul className="text-[11px] space-y-1 text-[#B4B6C0]">
               {(result.precautions || []).map((p) => <li key={p}>• {p}</li>)}
             </ul>
           </div>

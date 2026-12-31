@@ -17,11 +17,13 @@ export default function Settings() {
     soundEnabled,
     setSoundEnabled,
   } = useApp();
+  const [cacheNotice, setCacheNotice] = React.useState('');
 
   const clearOfflineCache = () => {
     localStorage.removeItem('aahar_offline_products_v1');
     localStorage.removeItem('aahar_guest_history_v1');
-    window.alert('Offline cached product data cleared.');
+    setCacheNotice('Offline cached product data cleared.');
+    setTimeout(() => setCacheNotice(''), 3000);
   };
 
   return (
@@ -118,8 +120,13 @@ export default function Settings() {
           </label>
         </div>
 
-        <div className="pt-4 border-t border-[#2C2C34] flex items-center justify-between">
-          <span className="text-xs text-[#B4B6C0]">Offline Cached Foods</span>
+        <div className="pt-4 border-t border-[#2C2C34] flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span className="text-xs text-[#B4B6C0] block">Offline Cached Foods</span>
+            {cacheNotice && (
+              <span className="text-xs font-bold text-[#2FBF71]">{cacheNotice}</span>
+            )}
+          </div>
           <button
             onClick={clearOfflineCache}
             className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E] text-xs font-bold text-[#F3F3F5]"
