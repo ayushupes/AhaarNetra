@@ -142,6 +142,7 @@ export default function NetraAI() {
   const [audioLevel, setAudioLevel] = useState(0);
   const [voiceMuted, setVoiceMuted] = useState(() => !isSoundEnabled());
   const [micPermissionNeeded, setMicPermissionNeeded] = useState(false);
+  const [voiceQuickText, setVoiceQuickText] = useState('');
 
   const abortRef = useRef(null);
   const endOfChatRef = useRef(null);
@@ -445,15 +446,24 @@ export default function NetraAI() {
       onError: (code) => {
         if (code === 'permission-denied') {
           setVoiceState('error');
-          setVoiceError('Microphone access was denied. Enable mic permission in browser settings or use typing.');
+          setVoiceError('Microphone permission was blocked. Allow microphone access in your browser address bar, or type below and Ahaar will speak back.');
+        } else if (code === 'audio-capture') {
+          setVoiceState('error');
+          setVoiceError('No working microphone was detected on this device. You can type below and Ahaar will still reply out loud.');
+        } else if (code === 'network') {
+          setVoiceState('error');
+          setVoiceError('Your browser blocked cloud speech recognition (common in Brave or embedded previews). Use Google Chrome/Safari for mic, or type below and Ahaar will speak back!');
         } else if (code === 'no-speech') {
           setVoiceState('error');
-          setVoiceError('No speech heard. Tap the microphone and try again.');
+          setVoiceError('No speech heard. Speak right after tapping the mic, or type below.');
         } else if (code === 'aborted') {
           setVoiceState('interrupted');
+        } else if (code === 'unsupported') {
+          setVoiceState('error');
+          setVoiceError('Voice input is not supported in this browser. Type below and Ahaar will still speak back.');
         } else {
           setVoiceState('error');
-          setVoiceError('Could not hear clearly. Try again or type below.');
+          setVoiceError(`Could not capture voice (${code}). Try Chrome/Safari or type below.`);
         }
       },
       onEnd: (finalTxt) => {
@@ -1120,9 +1130,39 @@ export default function NetraAI() {
                 className="min-h-[54px] px-5 rounded-2xl bg-[#1F1F26] border border-[#2C2C34] hover:border-[#E11D2E] text-[#CFD0D7] font-bold inline-flex items-center gap-2 transition"
               >
                 <MicOff className="w-4 h-4" />
-                <span>Type instead</span>
+                <span>Close</span>
               </button>
             </div>
+
+            {/* Voice Modal Text Fallback (Ahaar still speaks back!) */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const q = voiceQuickText.trim();
+                if (!q || streaming) return;
+                setVoiceQuickText('');
+                setVoiceTranscript(q);
+                setVoiceError('');
+                sendMessage(q, { speakReply: true });
+              }}
+              className="flex items-center gap-2 pt-2 border-t border-[#2C2C34]"
+            >
+              <input
+                type="text"
+                aria-label="Ask Ahaar by typing"
+                value={voiceQuickText}
+                onChange={(e) => setVoiceQuickText(e.target.value)}
+                placeholder="Or type here — Ahaar will reply aloud..."
+                className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0D0D10] border border-[#3A3A44] focus:border-[#E11D2E] focus:outline-none text-[14px] text-[#F3F3F5] placeholder:text-[#8E909B]"
+              />
+              <button
+                type="submit"
+                aria-label="Send and listen"
+                className="min-h-[44px] px-4 rounded-xl bg-[#E11D2E] hover:bg-[#c81828] text-white text-sm font-bold"
+              >
+                Ask
+              </button>
+            </form>
           </div>
         </div>
       )}

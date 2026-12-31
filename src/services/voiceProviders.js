@@ -51,57 +51,90 @@ class BrowserSpeechToTextProvider extends SpeechToTextProvider {
     return Boolean(this.getConstructor());
   }
 
-  start({ language = 'en-IN', onInterim, onFinal, onError, onEnd } = {}) {
+  async start({ language = 'en-IN', onInterim, onFinal, onError, onEnd } = {}) {
     const Recognition = this.getConstructor();
     if (!Recognition) {
       onError?.('unsupported');
       return;
     }
 
-    this.stop();
-    const recognition = new Recognition();
-    recognition.lang = language;
-    recognition.interimResults = true;
-    recognition.continuous = false;
-    recognition.maxAlternatives = 1;
-
-    let finalTranscript = '';
-
-    recognition.onresult = (event) => {
-      let interim = '';
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const res = event.results[i];
-        const text = res[0]?.transcript || '';
-        if (res.isFinal) {
-          finalTranscript = `${finalTranscript} ${text}`.trim();
-        } else {
-          interim = `${interim} ${text}`.trim();
+    // Request mic permission contextually via getUserMedia when supported so hardware/permission errors surface cleanly
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach((track) => track.stop());
+      } catch (permErr) {
+        const name = permErr?.name || '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+          onError?.('permission-denied');
+          return;
+        }
+        if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'NotReadableError') {
+          onError?.('audio-capture');
+          return;
         }
       }
-      if (interim) onInterim?.(interim);
-      if (finalTranscript) onFinal?.(finalTranscript);
-    };
+    }
 
-    recognition.onerror = (event) => {
-      const code = event?.error || 'unknown';
-      if (code === 'not-allowed' || code === 'service-not-allowed') {
-        onError?.('permission-denied');
-      } else if (code === 'no-speech') {
-        onError?.('no-speech');
-      } else if (code === 'aborted') {
-        onError?.('aborted');
-      } else {
-        onError?.(code);
+    this.stop();
+    const startWithLang = (langToUse, allowFallback) => {
+      const recognition = new Recognition();
+      recognition.lang = langToUse;
+      recognition.interimResults = true;
+      recognition.continuous = false;
+      recognition.maxAlternatives = 1;
+
+      let finalTranscript = '';
+      let retriedFallback = false;
+
+      recognition.onresult = (event) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const res = event.results[i];
+          const text = res[0]?.transcript || '';
+          if (res.isFinal) {
+            finalTranscript = `${finalTranscript} ${text}`.trim();
+          } else {
+            interim = `${interim} ${text}`.trim();
+          }
+        }
+        if (interim) onInterim?.(interim);
+        if (finalTranscript) onFinal?.(finalTranscript);
+      };
+
+      recognition.onerror = (event) => {
+        const code = event?.error || 'unknown';
+        if (code === 'language-not-supported' && allowFallback && langToUse !== 'en-US') {
+          retriedFallback = true;
+          this.stop();
+          startWithLang('en-US', false);
+          return;
+        }
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          onError?.('permission-denied');
+        } else if (code === 'no-speech' || code === 'aborted' || code === 'audio-capture' || code === 'network' || code === 'language-not-supported') {
+          onError?.(code);
+        } else {
+          onError?.(code);
+        }
+      };
+
+      recognition.onend = () => {
+        if (retriedFallback) return;
+        this.recognition = null;
+        onEnd?.(finalTranscript);
+      };
+
+      this.recognition = recognition;
+      try {
+        recognition.start();
+      } catch {
+        this.recognition = null;
+        onError?.('audio-capture');
       }
     };
 
-    recognition.onend = () => {
-      this.recognition = null;
-      onEnd?.(finalTranscript);
-    };
-
-    this.recognition = recognition;
-    recognition.start();
+    startWithLang(language, true);
   }
 
   stop() {
