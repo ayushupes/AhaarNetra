@@ -81,6 +81,12 @@ def create_app() -> FastAPI:
         elif settings.smtp_host and (settings.smtp_from_email or settings.smtp_user):
             email_mode = "smtp"
 
+        voice_stt_ready = bool(
+            (settings.groq_api_key or "").strip()
+            or (settings.gemini_api_key or "").strip()
+            or (settings.openai_api_key or "").strip()
+        )
+
         return {
             "status": "ok" if db_ok else "degraded",
             "app": settings.app_name,
@@ -89,6 +95,7 @@ def create_app() -> FastAPI:
             "database": "connected" if db_ok else "error",
             "ai_provider_mode": settings.ai_provider,
             "email_mode": email_mode,
+            "voice_stt_ready": voice_stt_ready,
         }
 
     api_prefix = "/api/v1"

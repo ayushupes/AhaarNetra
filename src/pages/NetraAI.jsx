@@ -143,6 +143,8 @@ export default function NetraAI() {
   const [voiceMuted, setVoiceMuted] = useState(() => !isSoundEnabled());
   const [micPermissionNeeded, setMicPermissionNeeded] = useState(false);
   const [voiceQuickText, setVoiceQuickText] = useState('');
+  const [recordingClip, setRecordingClip] = useState(false);
+  const [voiceSttReady, setVoiceSttReady] = useState(false);
 
   const abortRef = useRef(null);
   const endOfChatRef = useRef(null);
@@ -416,23 +418,66 @@ export default function NetraAI() {
     setVoiceModalOpen(true);
     setVoiceError('');
     setMicPermissionNeeded(true);
+    api
+      .get('/health', { timeout: 10000 })
+      .then((r) => setVoiceSttReady(Boolean(r.data?.voice_stt_ready)))
+      .catch(() => {});
+  };
+
+  const beginServerClipCapture = () => {
+    setVoiceError('');
+    setVoiceTranscript('');
+    providers.stt.startClipRecording?.({
+      language: aiLang === 'hi' ? 'hi' : 'en',
+      onReady: () => {
+        setRecordingClip(true);
+        setVoiceState('listening');
+      },
+      onProcessing: () => {
+        setRecordingClip(false);
+        setVoiceState('processing');
+      },
+      onFinal: (spoken) => {
+        setRecordingClip(false);
+        setVoiceTranscript(spoken);
+        setInput(spoken);
+        sendMessage(spoken, { speakReply: true });
+      },
+      onError: (clipErr) => {
+        setRecordingClip(false);
+        setVoiceState('error');
+        if (clipErr === 'permission-denied') {
+          setVoiceError('Microphone access was blocked. Allow mic permission in browser settings, or type below.');
+        } else if (clipErr === 'server-stt-unconfigured') {
+          setVoiceError(
+            'This browser preview blocks Google Web Speech. Open in Google Chrome / Safari for instant mic, OR type below and Ahaar will speak back! (Optional: add free GROQ_API_KEY on Render to enable mic inside any browser.)'
+          );
+        } else {
+          setVoiceError('Could not process audio clip. Speak closer or type below.');
+        }
+      },
+    });
   };
 
   const startVoiceListening = () => {
-    if (!providers.stt.isSupported()) {
-      setVoiceState('error');
-      setVoiceError('Speech recognition is not supported on this browser. You can type your question instead.');
-      return;
-    }
-
     providers.tts.stop();
     setSpeakingMsgId(null);
     setMicPermissionNeeded(false);
     setVoiceError('');
     setVoiceTranscript('');
     voiceTranscriptRef.current = '';
-    setVoiceState('listening');
 
+    if (!providers.stt.isSupported()) {
+      if (voiceSttReady && providers.stt.canRecordClip?.()) {
+        beginServerClipCapture();
+        return;
+      }
+      setVoiceState('error');
+      setVoiceError('Speech recognition is not supported on this browser. Type below and Ahaar will reply aloud.');
+      return;
+    }
+
+    setVoiceState('listening');
     providers.stt.start({
       language: aiLang === 'hi' ? 'hi-IN' : 'en-IN',
       onInterim: (txt) => {
@@ -451,8 +496,14 @@ export default function NetraAI() {
           setVoiceState('error');
           setVoiceError('No working microphone was detected on this device. You can type below and Ahaar will still reply out loud.');
         } else if (code === 'network') {
+          if (voiceSttReady && providers.stt.canRecordClip?.()) {
+            beginServerClipCapture();
+            return;
+          }
           setVoiceState('error');
-          setVoiceError('Your browser blocked cloud speech recognition (common in Brave or embedded previews). Use Google Chrome/Safari for mic, or type below and Ahaar will speak back!');
+          setVoiceError(
+            'This browser preview blocks Google Web Speech. Open in Google Chrome / Safari for mic, or type below and Ahaar will speak back!'
+          );
         } else if (code === 'no-speech') {
           setVoiceState('error');
           setVoiceError('No speech heard. Speak right after tapping the mic, or type below.');
@@ -479,6 +530,11 @@ export default function NetraAI() {
   };
 
   const stopAllVoiceActivity = () => {
+    if (recordingClip) {
+      providers.stt.stopClipRecording?.();
+      setRecordingClip(false);
+      return;
+    }
     providers.stt.stop();
     providers.tts.stop();
     abortRef.current?.abort();
@@ -1111,7 +1167,7 @@ export default function NetraAI() {
                   className="min-h-[54px] px-6 rounded-2xl bg-[#F0444F] hover:bg-[#d93640] text-white font-bold inline-flex items-center gap-2 transition"
                 >
                   <Square className="w-5 h-5" />
-                  <span>Stop</span>
+                  <span>{recordingClip ? 'Done Speaking' : 'Stop'}</span>
                 </button>
               ) : (
                 <button

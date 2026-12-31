@@ -37,9 +37,100 @@ export class AgentProvider {
 }
 
 class BrowserSpeechToTextProvider extends SpeechToTextProvider {
-  constructor() {
+  constructor(apiClient = null) {
     super();
+    this.apiClient = apiClient;
     this.recognition = null;
+    this.mediaRecorder = null;
+    this.mediaStream = null;
+    this.audioChunks = [];
+  }
+
+  canRecordClip() {
+    return (
+      Boolean(this.apiClient) &&
+      typeof window !== 'undefined' &&
+      typeof window.MediaRecorder !== 'undefined' &&
+      Boolean(navigator?.mediaDevices?.getUserMedia)
+    );
+  }
+
+  async startClipRecording({ language = 'en-IN', onReady, onProcessing, onFinal, onError } = {}) {
+    if (!this.canRecordClip()) {
+      onError?.('unsupported');
+      return;
+    }
+    this.stop();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = window.MediaRecorder.isTypeSupported?.('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : window.MediaRecorder.isTypeSupported?.('audio/webm')
+          ? 'audio/webm'
+          : '';
+      const recorder = mimeType ? new window.MediaRecorder(stream, { mimeType }) : new window.MediaRecorder(stream);
+      this.mediaStream = stream;
+      this.mediaRecorder = recorder;
+      this.audioChunks = [];
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) this.audioChunks.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        const blob = new Blob(this.audioChunks, { type: recorder.mimeType || 'audio/webm' });
+        this.mediaStream?.getTracks().forEach((t) => t.stop());
+        this.mediaStream = null;
+        this.mediaRecorder = null;
+        this.audioChunks = [];
+
+        if (!blob.size) {
+          onError?.('no-speech');
+          return;
+        }
+        onProcessing?.();
+        try {
+          const fd = new FormData();
+          fd.append('file', blob, 'voice.webm');
+          fd.append('language', language);
+          const res = await this.apiClient.post('/chat/transcribe', fd, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            timeout: 30000,
+          });
+          const transcript = (res.data?.transcript || '').trim();
+          if (transcript) {
+            onFinal?.(transcript);
+          } else {
+            onError?.('no-speech');
+          }
+        } catch (err) {
+          if (err?.response?.status === 503) {
+            onError?.('server-stt-unconfigured');
+          } else {
+            onError?.('transcribe-failed');
+          }
+        }
+      };
+
+      recorder.start();
+      onReady?.();
+    } catch (err) {
+      const name = err?.name || '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+        onError?.('permission-denied');
+      } else {
+        onError?.('audio-capture');
+      }
+    }
+  }
+
+  stopClipRecording() {
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      try {
+        this.mediaRecorder.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    }
   }
 
   getConstructor() {
@@ -145,6 +236,17 @@ class BrowserSpeechToTextProvider extends SpeechToTextProvider {
         // Ignore already-stopped recognition errors
       }
       this.recognition = null;
+    }
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      try {
+        this.mediaRecorder.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    }
+    if (this.mediaStream) {
+      this.mediaStream.getTracks().forEach((t) => t.stop());
+      this.mediaStream = null;
     }
   }
 }
@@ -350,7 +452,7 @@ export function registerVoiceProviders(overrides) {
 
 export function createVoiceProviders({ apiClient, apiUrl }) {
   return {
-    stt: customProviders?.stt || new BrowserSpeechToTextProvider(),
+    stt: customProviders?.stt || new BrowserSpeechToTextProvider(apiClient),
     tts: customProviders?.tts || new BrowserTextToSpeechProvider(),
     agent: customProviders?.agent || new AhaarBackendAgentProvider(apiClient, apiUrl),
   };
