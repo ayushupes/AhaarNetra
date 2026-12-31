@@ -102,40 +102,38 @@ class GeminiProvider(BaseAIProvider):
     ) -> AIProviderResult:
         settings = get_settings()
         if not settings.gemini_api_key:
-            return await GroundedOfflineProvider().generate_structured(
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                grounded_fallback=grounded_fallback,
-                history=history,
-            )
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{settings.gemini_model}:generateContent"
-        )
+            raise RuntimeError("GEMINI_API_KEY missing")
+
         contents: list[dict[str, Any]] = []
-        for turn in (history or [])[-8:]:
+        for turn in (history or [])[-6:]:
             role = "model" if turn.get("role") == "assistant" else "user"
             txt = (turn.get("content") or "").strip()
             if txt:
-                contents.append({"role": role, "parts": [{"text": txt[:1500]}]})
+                contents.append({"role": role, "parts": [{"text": txt[:1200]}]})
         contents.append({"role": "user", "parts": [{"text": user_prompt}]})
 
-        try:
-            res = await self._call_model(settings.gemini_model, settings.gemini_api_key, system_prompt, contents, settings)
-            if res:
-                return res
-        except Exception as exc:
-            logger.warning("Gemini primary model (%s) failed: %s", settings.gemini_model, type(exc).__name__)
+        candidate_models = []
+        for m in [
+            settings.gemini_model,
+            "gemini-2.5-flash-lite",
+            "gemini-2.0-flash",
+            "gemini-1.5-flash",
+        ]:
+            if m and m not in candidate_models:
+                candidate_models.append(m)
 
-        # Fallback to gemini-2.0-flash if custom/preview model rejected
-        if settings.gemini_model != "gemini-2.0-flash":
+        last_err = "unavailable"
+        for model_name in candidate_models:
             try:
-                res = await self._call_model("gemini-2.0-flash", settings.gemini_api_key, system_prompt, contents, settings)
+                res = await self._call_model(
+                    model_name, settings.gemini_api_key, system_prompt, contents, settings
+                )
                 if res:
                     return res
             except Exception as exc:
-                logger.warning("Gemini fallback model failed: %s", type(exc).__name__)
-        raise RuntimeError("Gemini unavailable")
+                last_err = type(exc).__name__
+                logger.warning("Gemini model (%s) failed: %s", model_name, last_err)
+        raise RuntimeError(f"Gemini unavailable: {last_err}")
 
     async def _call_model(
         self,
@@ -149,27 +147,37 @@ class GeminiProvider(BaseAIProvider):
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{model_name}:generateContent"
         )
+        gen_cfg: dict[str, Any] = {
+            "temperature": 0.55,
+            "maxOutputTokens": min(max(settings.ai_max_tokens, 900), 1400),
+            "responseMimeType": "application/json",
+        }
+        # Disable multi-second hidden CoT thinking on 2.5 models for crisp ~0.8s voice latency
+        if "2.5" in model_name:
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+
         payload = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": contents,
-            "generationConfig": {
-                "temperature": 0.6,
-                "maxOutputTokens": max(settings.ai_max_tokens, 1400),
-                "responseMimeType": "application/json",
-            },
+            "generationConfig": gen_cfg,
         }
-        async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
+        per_model_timeout = min(float(settings.ai_timeout_seconds or 10.0), 10.0)
+        async with httpx.AsyncClient(timeout=per_model_timeout) as client:
             resp = await client.post(url, params={"key": api_key}, json=payload)
             if resp.status_code != 200:
-                logger.warning("Gemini HTTP %s on model=%s", resp.status_code, model_name)
+                logger.warning(
+                    "Gemini HTTP %s on model=%s body=%s",
+                    resp.status_code,
+                    model_name,
+                    (resp.text or "")[:180],
+                )
                 return None
             data = resp.json()
-            text = (
-                data.get("candidates", [{}])[0]
-                .get("content", {})
-                .get("parts", [{}])[0]
-                .get("text", "")
-            )
+            parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+            non_thought_texts = [
+                p.get("text", "") for p in parts if not p.get("thought") and p.get("text")
+            ]
+            text = "".join(non_thought_texts) if non_thought_texts else (parts[0].get("text", "") if parts else "")
             parsed = _parse_ai_response(text)
             usage = data.get("usageMetadata", {}).get("totalTokenCount", 0)
             return AIProviderResult(

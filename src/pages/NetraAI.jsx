@@ -376,6 +376,7 @@ export default function NetraAI() {
         userGoal: goal || null,
         includeScanHistory: Boolean(user && includeHistory),
         imageContextText: imageTextContext || null,
+        skipStream: speakReply,
         signal: controller.signal,
         onChunk: (chunk) => {
           setMessages((prev) =>

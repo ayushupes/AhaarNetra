@@ -121,12 +121,12 @@ class BrowserSpeechToTextProvider extends SpeechToTextProvider {
             onAudioLevel?.(normalized);
 
             const elapsed = Date.now() - startedAt;
-            if (rms > 0.032) {
+            if (rms > 0.03) {
               spokeOnce = true;
               silenceStart = null;
-            } else if (spokeOnce && elapsed > 900) {
+            } else if (spokeOnce && elapsed > 650) {
               if (!silenceStart) silenceStart = Date.now();
-              if (Date.now() - silenceStart > 1350) {
+              if (Date.now() - silenceStart > 900) {
                 this.stopClipRecording();
                 return;
               }
@@ -361,18 +361,23 @@ class BrowserTextToSpeechProvider extends TextToSpeechProvider {
     const scoreVoice = (v) => {
       const n = `${v.name || ''} ${v.voiceURI || ''}`.toLowerCase();
       let score = 0;
-      if (v.lang?.toLowerCase() === language.toLowerCase()) score += 15;
-      if (n.includes('natural') || n.includes('neural') || n.includes('online')) score += 40;
-      if (n.includes('google')) score += 28;
-      if (n.includes('neerja') || n.includes('swara') || n.includes('prabhat') || n.includes('aria') || n.includes('jenny') || n.includes('samantha') || n.includes('rishi')) score += 25;
+      if (v.lang?.toLowerCase() === language.toLowerCase()) score += 12;
+      // Prefer mature, calm neural/studio voices
+      if (n.includes('andrew') || n.includes('brian') || n.includes('steffan') || n.includes('prabhat')) score += 55;
+      if (n.includes('natural') || n.includes('neural') || n.includes('online')) score += 45;
+      if (n.includes('google uk english male') || n.includes('daniel') || n.includes('rishi')) score += 42;
+      if (n.includes('google हिन्दी') || n.includes('swara') || n.includes('neerja') || n.includes('ava') || n.includes('aria')) score += 36;
+      if (n.includes('google')) score += 24;
       if (n.includes('siri') || n.includes('enhanced') || n.includes('premium')) score += 22;
-      if (n.includes('espeak') || n.includes('festival')) score -= 30;
+      // Penalize older flat/robotic SAPI voices when better options exist
+      if (n.includes('zira') || n.includes('heera') || n.includes('kalpana') || n.includes('david')) score -= 18;
+      if (n.includes('espeak') || n.includes('festival')) score -= 40;
       return score;
     };
     return [...pool].sort((a, b) => scoreVoice(b) - scoreVoice(a))[0] || null;
   }
 
-  async speak(text, { language = 'en-IN', rate = 0.98, onStart, onEnd, onError, onAmplitude } = {}) {
+  async speak(text, { language = 'en-IN', rate = 0.96, onStart, onEnd, onError, onAmplitude } = {}) {
     if (!this.isSupported() || !text?.trim()) {
       onEnd?.();
       return;
@@ -397,12 +402,14 @@ class BrowserTextToSpeechProvider extends TextToSpeechProvider {
 
     const voices = await this._getVoicesAsync();
     const matchedVoice = this._pickHumanVoice(voices, language);
+    const isHindi = language.toLowerCase().startsWith('hi');
 
     return new Promise((resolve) => {
       const utterance = new window.SpeechSynthesisUtterance(cleaned);
       utterance.lang = matchedVoice?.lang || language;
       utterance.rate = rate;
-      utterance.pitch = 1.03;
+      // Calm, mature tonal pitch rather than bright synthetic pitch
+      utterance.pitch = isHindi ? 0.96 : 0.9;
       if (matchedVoice) {
         utterance.voice = matchedVoice;
       }
@@ -474,10 +481,11 @@ class AhaarBackendAgentProvider extends AgentProvider {
     userGoal = null,
     includeScanHistory = false,
     imageContextText = null,
+    skipStream = false,
     signal,
     onChunk,
   }) {
-    if (typeof fetch === 'function' && onChunk) {
+    if (!skipStream && typeof fetch === 'function' && onChunk) {
       const headers = { 'Content-Type': 'application/json' };
       const token = typeof localStorage !== 'undefined' ? localStorage.getItem('aahar_token') : null;
       const authHeader = this.apiClient?.defaults?.headers?.common?.Authorization || (token ? `Bearer ${token}` : null);

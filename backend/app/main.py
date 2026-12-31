@@ -81,11 +81,17 @@ def create_app() -> FastAPI:
         elif settings.smtp_host and (settings.smtp_from_email or settings.smtp_user):
             email_mode = "smtp"
 
-        voice_stt_ready = bool(
-            (settings.groq_api_key or "").strip()
-            or (settings.gemini_api_key or "").strip()
-            or (settings.openai_api_key or "").strip()
-        )
+        ai_providers_configured = [
+            name
+            for name, present in [
+                ("groq", bool((settings.groq_api_key or "").strip())),
+                ("gemini", bool((settings.gemini_api_key or "").strip())),
+                ("openai", bool((settings.openai_api_key or "").strip())),
+                ("ollama", bool((settings.ollama_base_url or "").strip())),
+            ]
+            if present
+        ]
+        voice_stt_ready = bool(ai_providers_configured)
 
         return {
             "status": "ok" if db_ok else "degraded",
@@ -94,6 +100,7 @@ def create_app() -> FastAPI:
             "environment": settings.environment,
             "database": "connected" if db_ok else "error",
             "ai_provider_mode": settings.ai_provider,
+            "ai_providers_configured": ai_providers_configured,
             "email_mode": email_mode,
             "voice_stt_ready": voice_stt_ready,
         }
