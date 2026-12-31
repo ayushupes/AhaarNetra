@@ -63,21 +63,57 @@ def _hash_otp(email: str, code: str) -> str:
 
 def _send_otp_via_smtp(recipient_email: str, code: str) -> bool:
     settings = get_settings()
-    if not (settings.smtp_host and settings.smtp_from_email):
+    sender_email = (settings.smtp_from_email or settings.smtp_user or "").strip()
+    brevo_key = (settings.brevo_api_key or "").strip()
+    if not brevo_key and (settings.smtp_password or "").strip().startswith("xkeysib-"):
+        brevo_key = settings.smtp_password.strip()
+
+    # 1. Prefer HTTPS API when Brevo API key is provided (fast, works across all cloud firewalls)
+    if brevo_key and sender_email:
+        resp = httpx.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={
+                "api-key": brevo_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            json={
+                "sender": {"name": "AaharNetra", "email": sender_email},
+                "to": [{"email": recipient_email}],
+                "subject": "Your AaharNetra verification code",
+                "textContent": (
+                    f"Your 6-digit AaharNetra verification code is: {code}\n\n"
+                    "This code expires in 10 minutes. Never share this code with anyone."
+                ),
+            },
+            timeout=10.0,
+        )
+        return 200 <= resp.status_code < 300
+
+    # 2. Fallback to SMTP (TLS on 587 or SSL on 465)
+    if not (settings.smtp_host and sender_email):
         return False
     msg = EmailMessage()
     msg["Subject"] = "Your AaharNetra verification code"
-    msg["From"] = settings.smtp_from_email
+    msg["From"] = f"AaharNetra <{sender_email}>"
     msg["To"] = recipient_email
     msg.set_content(
         f"Your 6-digit AaharNetra verification code is: {code}\n\n"
         "This code expires in 10 minutes. Never share this code with anyone."
     )
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
-        server.starttls()
-        if settings.smtp_user and settings.smtp_password:
-            server.login(settings.smtp_user, settings.smtp_password)
-        server.send_message(msg)
+    if settings.smtp_port == 465:
+        with smtplib.SMTP_SSL(settings.smtp_host, 465, timeout=8) as server:
+            if settings.smtp_user and settings.smtp_password:
+                server.login(settings.smtp_user, settings.smtp_password)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=8) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            if settings.smtp_user and settings.smtp_password:
+                server.login(settings.smtp_user, settings.smtp_password)
+            server.send_message(msg)
     return True
 
 

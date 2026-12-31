@@ -28,12 +28,13 @@ class Settings(BaseSettings):
     supabase_anon_key: str | None = None
     supabase_jwt_secret: str | None = None
 
-    # Optional free SMTP for server-side OTP fallback when Supabase Auth is not active
+    # Optional free SMTP or Brevo HTTP API for server-side OTP fallback when Supabase Auth is not active
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_user: str | None = None
     smtp_password: str | None = None
     smtp_from_email: str | None = None
+    brevo_api_key: str | None = None
 
     secret_key: str = DEV_INSECURE_SECRET
     jwt_algorithm: str = "HS256"

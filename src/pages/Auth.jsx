@@ -26,6 +26,11 @@ export default function Auth() {
   const [devTestOtp, setDevTestOtp] = useState('');
 
   useEffect(() => {
+    // Pre-wake backend if sleeping on free hosting while user types their email
+    api.get('/health', { timeout: 60000 }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (countdown <= 0) return undefined;
     const timer = setTimeout(() => setCountdown((c) => Math.max(0, c - 1)), 1000);
     return () => clearTimeout(timer);
@@ -49,7 +54,7 @@ export default function Auth() {
         await supabaseSendEmailOtp(cleaned);
         setInfoBanner('We sent a 6-digit verification code to your email.');
       } else {
-        const res = await api.post('/auth/otp/send', { email: cleaned });
+        const res = await api.post('/auth/otp/send', { email: cleaned }, { timeout: 60000 });
         setInfoBanner(res.data?.message || 'Verification code sent to your email.');
         if (res.data?.dev_test_otp) {
           setDevTestOtp(res.data.dev_test_otp);
@@ -58,11 +63,13 @@ export default function Auth() {
       setStep('otp');
       setCountdown(60);
     } catch (err) {
+      const raw = err.response?.data?.detail || err.message || '';
+      const rawStr = typeof raw === 'string' ? raw : raw.message || '';
       const msg =
-        err.response?.data?.detail ||
-        err.message ||
-        'Could not send the verification code right now. Check your network and try again.';
-      setErrorInfo({ kind: 'network', message: typeof msg === 'string' ? msg : msg.message });
+        err.code === 'ECONNABORTED' || /timeout/i.test(rawStr)
+          ? 'The server is waking up right now (can take 25-40 seconds on free hosting). Please tap "Send verification code" again.'
+          : rawStr || 'Could not send the verification code right now. Check your network and try again.';
+      setErrorInfo({ kind: 'network', message: msg });
     } finally {
       setSending(false);
     }
